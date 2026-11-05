@@ -1,0 +1,21 @@
+// mbuild.mettle: the project file for audio. `mbuild help` lists its commands.
+//
+// Layout: src/audio.mettle is the facade; modules sit in src/core, src/codec,
+// src/dsp, src/mix and src/dev. Tests are tests/<name>_test.mettle, run with
+// `mbuild test` and `mbuild test -r`.
+import "mbuild/api";
+
+fn project() {
+  mb_package("audio", "0.1.0");
+  mb_meta("description", "sound in pure Mettle: WAV, FLAC, Vorbis, Opus, MP3; resampling, mixing, playback and capture");
+  mb_meta("license", "Apache-2.0");
+  mb_meta("repository", "https://github.com/Lex-Dellimere/Audio");
+  mb_import_root("src");
+  // `mbuild -p safe test`: every memory access is bounds checked.
+  mb_profile("safe");
+  mb_inherits("release");
+  mb_set("safe", "true");
+}
+
+fn deps() {
+}

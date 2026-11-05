@@ -1,0 +1,6 @@
+// audio: sound for Mettle, written in pure Mettle.
+//
+//   import "audio/audio";
+//
+// All exported names start with audio_, Audio or AUDIO_.
+// See PLAN.md for the module layout. Modules are added here as they land.
