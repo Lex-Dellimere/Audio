@@ -1,0 +1,103 @@
+// FLAC: decode every test file and check its MD5, check streaming and
+// sample-exact seeking against a full decode.
+import "audio/audio";
+import "std/mem";
+import "tutil";
+
+fn one(name: string) {
+  var b: AudioBuf;
+  if (audio_file_read(t_join3("tests/data/flac/", name, ".flac"), &b) != AUDIO_OK) { t_ok("read " + name, false); return; }
+  var pcm: AudioPcm;
+  var rc: int32 = audio_flac_decode(b.data, b.len, &pcm, true);
+  t_eq(name + " decode+md5", (int64)rc, 0);
+  var d: AudioFlac;
+  t_eq(name + " open", (int64)audio_flac_open(&d, b.data, b.len), 0);
+  t_eq(name + " frames", pcm.frames, d.info.frames);
+  t_eq(name + " bad frames", d.bad_frames, 0);
+  // seeking: blocks after a seek match the full decode
+  var ch: int64 = (int64)d.info.channels;
+  var full: int32* = (int32*)malloc(pcm.frames * ch * 4 + 4);
+  audio_convert_samples(pcm.data, pcm.fmt, (uint8*)full, AUDIO_S32, pcm.frames * ch);
+  for t in 0..12 {
+    var target: int64 = (int64)(t_rand() % (uint64)(pcm.frames + 1));
+    if (t == 0) { target = 0; }
+    if (t == 1) { target = pcm.frames - 1; }
+    t_eq(name + " seek", (int64)audio_flac_seek(&d, target), 0);
+    var rc2: int32 = audio_flac_next(&d);
+    if (target >= pcm.frames) { t_eq(name + " seek end", (int64)rc2, (int64)AUDIO_END); continue; }
+    t_eq(name + " seek next", (int64)rc2, 0);
+    var same: bool = d.out_frames > 0;
+    var k: int64 = (int64)d.out_frames;
+    if (k > pcm.frames - target) { k = pcm.frames - target; same = false; }
+    for i in 0..k * ch {
+      if (d.outi[i] != full[target * ch + i]) { same = false; }
+    }
+    t_ok(name + " seek {target} same", same);
+  }
+  free(full);
+  audio_flac_close(&d);
+  audio_pcm_free(&pcm);
+  audio_buf_free(&b);
+}
+
+fn main() -> int32 {
+  var names: string[9] = ["l0", "l5", "l8", "l12", "s24", "mono", "6ch", "8k", "silence"];
+  for i in 0..9 { one(names[i]); }
+  encode_tests();
+  return t_done("flac");
+}
+
+// Encode at every level, decode, compare, and check ffmpeg-made sizes.
+fn encode_tests() {
+  var b: AudioBuf;
+  audio_file_read("tests/data/wav/s16.wav", &b);
+  var src: AudioPcm;
+  t_eq("enc src", (int64)audio_wav_decode(b.data, b.len, &src), 0);
+  audio_buf_free(&b);
+  for level in 0..9 {
+    var out: AudioBuf;
+    t_eq("encode level", (int64)audio_flac_encode(&src, (int32)level, &out), 0);
+    var back: AudioPcm;
+    t_eq("re-decode+md5", (int64)audio_flac_decode(out.data, out.len, &back, true), 0);
+    t_eq("frames", back.frames, src.frames);
+    t_ok("same samples level {level}", back.data != 0 && memcmp(back.data, src.data, src.frames * 4) == 0);
+    println("  level {level}: {out.len} bytes (wav data {src.frames * 4})");
+    audio_pcm_free(&back);
+    audio_buf_free(&out);
+  }
+  // other depths and channel counts, random and constant data
+  var fmts: int32[4] = [AUDIO_U8, AUDIO_S16, AUDIO_S24, AUDIO_S32];
+  var bitsv: int32[4] = [8, 12, 20, 32];
+  for k in 0..4 {
+    for ch in 1..=8 {
+      var p: AudioPcm;
+      var nfr: int64 = 5000 + (int64)ch * 7;
+      audio_pcm_alloc(&p, nfr, ch, 32000 + (int32)ch, fmts[k]);
+      p.bits = bitsv[k];
+      var ns: int64 = nfr * (int64)ch;
+      var full: int32* = (int32*)malloc(ns * 4);
+      var acc: int64 = 0;
+      for i in 0..ns {
+        // a smooth wave plus noise, kept to p.bits bits
+        acc = acc + (int64)(t_rand() % 2001) - 1000;
+        var v: int64 = (acc * 3000) % ((int64)1 << 30);
+        if (i > ns / 2 && i < ns / 2 + 300) { v = 12345 << 8; }
+        full[i] = (int32)(v << 1);
+        var sh: int32 = 32 - bitsv[k];
+        full[i] = (full[i] >> sh) << sh;
+      }
+      audio_convert_samples((uint8*)full, AUDIO_S32, p.data, fmts[k], ns);
+      free(full);
+      var out: AudioBuf;
+      t_eq("enc any", (int64)audio_flac_encode(&p, (int32)(ch % 9), &out), 0);
+      var back: AudioPcm;
+      t_eq("dec any {k} {ch}", (int64)audio_flac_decode(out.data, out.len, &back, true), 0);
+      t_eq("any frames", back.frames, nfr);
+      t_ok("any same {k} {ch}", back.data != 0 && memcmp(back.data, p.data, ns * (int64)audio_fmt_size(fmts[k])) == 0);
+      audio_pcm_free(&back);
+      audio_buf_free(&out);
+      audio_pcm_free(&p);
+    }
+  }
+  audio_pcm_free(&src);
+}

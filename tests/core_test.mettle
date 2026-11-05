@@ -1,0 +1,59 @@
+// Bit readers, checksums and sample conversion.
+import "audio/audio";
+import "std/mem";
+import "tutil";
+
+fn bits_tests() {
+  var d: uint8[6] = [0xA5, 0x0F, 0x00, 0x01, 0xFF, 0x80];
+  var b: AudioBits;
+  audio_bits_init(&b, &d[0], 6);
+  t_eq("msb 4", (int64)audio_bits_get(&b, 4), 0xA);
+  t_eq("msb 4b", (int64)audio_bits_get(&b, 4), 0x5);
+  t_eq("msb s4", (int64)audio_bits_sget(&b, 4), 0);
+  t_eq("msb s4b", (int64)audio_bits_sget(&b, 4), -1);
+  t_eq("unary", (int64)audio_bits_unary(&b, 100), 15);
+  t_eq("tell", audio_bits_tell(&b), 32);
+  t_eq("16", (int64)audio_bits_get(&b, 16), 0xFF80);
+  t_ok("not bad", !audio_bits_bad(&b));
+  t_eq("past end", (int64)audio_bits_get(&b, 8), 0);
+  t_ok("bad", audio_bits_bad(&b));
+
+  var l: AudioBitsL;
+  audio_bitsl_init(&l, &d[0], 6);
+  t_eq("lsb 4", (int64)audio_bitsl_get(&l, 4), 0x5);
+  t_eq("lsb 4b", (int64)audio_bitsl_get(&l, 4), 0xA);
+  t_eq("lsb 12", (int64)audio_bitsl_get(&l, 12), 0x00F);
+}
+
+fn crc_tests() {
+  var s: string = "123456789";
+  t_eq("crc8", (int64)audio_crc8(0, s.chars, 9), 0xF4);
+  t_eq("crc16", (int64)audio_crc16(0, s.chars, 9), 0xFEE8);
+  t_eq("crc32 ogg", (int64)audio_crc32_ogg(0, s.chars, 9), 0x89A1897F);
+}
+
+fn convert_tests() {
+  var s: int16[4] = [0, 16384, -32768, 32767];
+  var f: float32[4];
+  audio_convert_samples((uint8*)&s[0], AUDIO_S16, (uint8*)&f[0], AUDIO_F32, 4);
+  t_near("s16->f32 a", (float64)f[1], 0.5, 0.0000001);
+  t_near("s16->f32 b", (float64)f[2], -1.0, 0.0000001);
+  var back: int16[4];
+  audio_convert_samples((uint8*)&f[0], AUDIO_F32, (uint8*)&back[0], AUDIO_S16, 4);
+  t_eq("f32->s16", (int64)back[3], 32767);
+  var w: int32[4];
+  audio_convert_samples((uint8*)&s[0], AUDIO_S16, (uint8*)&w[0], AUDIO_S32, 4);
+  t_eq("s16->s32", (int64)w[1], (int64)16384 << 16);
+  var b24: uint8[12];
+  audio_convert_samples((uint8*)&w[0], AUDIO_S32, &b24[0], AUDIO_S24, 4);
+  var s2: int16[4];
+  audio_convert_samples(&b24[0], AUDIO_S24, (uint8*)&s2[0], AUDIO_S16, 4);
+  for i in 0..4 { t_eq("s16 via s24", (int64)s2[i], (int64)s[i]); }
+}
+
+fn main() -> int32 {
+  bits_tests();
+  crc_tests();
+  convert_tests();
+  return t_done("core");
+}

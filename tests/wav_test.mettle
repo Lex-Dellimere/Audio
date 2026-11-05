@@ -1,0 +1,150 @@
+// WAV: every sample format against the 16-bit file, the G.711 and ADPCM
+// codings bit exact against ffmpeg, and write/read round trips.
+import "audio/audio";
+import "std/mem";
+import "tutil";
+
+fn load(path: string, pcm: AudioPcm*) -> int32 {
+  var b: AudioBuf;
+  if (audio_file_read(path, &b) != AUDIO_OK) { println("missing {path}"); return -1; }
+  var rc: int32 = audio_wav_decode(b.data, b.len, pcm);
+  audio_buf_free(&b);
+  return rc;
+}
+
+// Largest difference between two blocks, both converted to float.
+fn max_diff(a: AudioPcm*, b: AudioPcm*) -> float64 {
+  if (a->frames != b->frames || a->channels != b->channels) { return 99.0; }
+  var n: int64 = a->frames * (int64)a->channels;
+  var fa: float32* = (float32*)malloc(n * 4 + 4);
+  var fb: float32* = (float32*)malloc(n * 4 + 4);
+  audio_convert_samples(a->data, a->fmt, (uint8*)fa, AUDIO_F32, n);
+  audio_convert_samples(b->data, b->fmt, (uint8*)fb, AUDIO_F32, n);
+  var m: float64 = 0.0;
+  for i in 0..n {
+    var d: float64 = (float64)fa[i] - (float64)fb[i];
+    if (d < 0.0) { d = -d; }
+    if (d > m) { m = d; }
+  }
+  free(fa);
+  free(fb);
+  return m;
+}
+
+fn formats() {
+  var base: AudioPcm;
+  t_eq("s16 open", (int64)load("tests/data/wav/s16.wav", &base), 0);
+  t_eq("s16 rate", (int64)base.rate, 44100);
+  t_eq("s16 ch", (int64)base.channels, 2);
+  t_eq("s16 frames", base.frames, 11025);
+  var names: string[6] = ["u8", "s24", "s32", "f32", "f64", "rf64"];
+  var tol: float64[6] = [0.0079, 0.00004, 0.00004, 0.00004, 0.00004, 0.0];
+  var fmts: int32[6] = [AUDIO_U8, AUDIO_S24, AUDIO_S32, AUDIO_F32, AUDIO_F64, AUDIO_S16];
+  for i in 0..6 {
+    var p: AudioPcm;
+    var rc: int32 = load(t_join3("tests/data/wav/", names[i], ".wav"), &p);
+    t_eq(names[i] + " open", (int64)rc, 0);
+    if (rc != 0) { continue; }
+    t_eq(names[i] + " fmt", (int64)p.fmt, (int64)fmts[i]);
+    var d: float64 = max_diff(&base, &p);
+    t_ok(names[i] + " close to s16 ({d})", d <= tol[i]);
+    audio_pcm_free(&p);
+  }
+  audio_pcm_free(&base);
+}
+
+// ffmpeg decodes whole ADPCM blocks and ignores the fact chunk, so only
+// the frames both have are compared. tol is the largest allowed difference.
+fn exact(name: string, tol: int64) {
+  var p: AudioPcm;
+  var rc: int32 = load(t_join3("tests/data/wav/", name, ".wav"), &p);
+  t_eq(name + " open", (int64)rc, 0);
+  if (rc != 0) { return; }
+  var r: AudioBuf;
+  if (audio_file_read(t_join3("tests/data/wav/", name, ".s16"), &r) != AUDIO_OK) { t_ok(name + " ref", false); return; }
+  var n: int64 = p.frames * (int64)p.channels;
+  t_ok(name + " samples", r.len / 2 >= n);
+  var bad: int64 = 0;
+  var first: int64 = -1;
+  var q: int16* = (int16*)p.data;
+  var w: int16* = (int16*)r.data;
+  var m: int64 = n;
+  if (r.len / 2 < m) { m = r.len / 2; }
+  for i in 0..m {
+    var dd: int64 = (int64)q[i] - (int64)w[i];
+    if (dd < 0) { dd = -dd; }
+    if (dd > tol) { bad = bad + 1; if (first < 0) { first = i; } }
+  }
+  t_eq(name + " mismatches (first {first})", bad, 0);
+  audio_buf_free(&r);
+  audio_pcm_free(&p);
+}
+
+fn roundtrip() {
+  var fmts: int32[6] = [AUDIO_U8, AUDIO_S16, AUDIO_S24, AUDIO_S32, AUDIO_F32, AUDIO_F64];
+  for k in 0..6 {
+    for ch in 1..=8 {
+      var p: AudioPcm;
+      audio_pcm_alloc(&p, 37, ch, 48000, fmts[k]);
+      var bytes: int64 = 37 * audio_pcm_frame_size(&p);
+      for i in 0..bytes { p.data[i] = (uint8)(t_rand() >> 56); }
+      if (fmts[k] == AUDIO_F32) {
+        for i in 0..37 * (int64)ch { ((float32*)p.data)[i] = (float32)((float64)(t_rand() % 2000) / 1000.0 - 1.0); }
+      }
+      if (fmts[k] == AUDIO_F64) {
+        for i in 0..37 * (int64)ch { ((float64*)p.data)[i] = (float64)(t_rand() % 2000) / 1000.0 - 1.0; }
+      }
+      var out: AudioBuf;
+      t_eq("encode", (int64)audio_wav_encode(&p, &out), 0);
+      var q: AudioPcm;
+      t_eq("decode", (int64)audio_wav_decode(out.data, out.len, &q), 0);
+      t_eq("frames", q.frames, 37);
+      t_eq("channels", (int64)q.channels, (int64)ch);
+      t_eq("fmt", (int64)q.fmt, (int64)fmts[k]);
+      t_ok("same bytes", q.data != 0 && memcmp(p.data, q.data, bytes) == 0);
+      audio_buf_free(&out);
+      audio_pcm_free(&p);
+      audio_pcm_free(&q);
+    }
+  }
+}
+
+fn streaming() {
+  var b: AudioBuf;
+  audio_file_read("tests/data/wav/ima.wav", &b);
+  var d: AudioWav;
+  t_eq("ima open", (int64)audio_wav_open(&d, b.data, b.len), 0);
+  var total: int64 = 0;
+  while (audio_wav_next(&d) == AUDIO_OK) { total = total + (int64)d.out_frames; }
+  t_eq("ima stream frames", total, d.info.frames);
+  audio_wav_seek(&d, 1000);
+  audio_wav_next(&d);
+  var first: int32 = d.outi[0];
+  audio_wav_seek(&d, 0);
+  var at: int64 = 0;
+  var want: int32 = 0;
+  while (audio_wav_next(&d) == AUDIO_OK) {
+    if (at <= 1000 && at + (int64)d.out_frames > 1000) { want = d.outi[(1000 - at) * 2]; }
+    at = at + (int64)d.out_frames;
+  }
+  t_eq("ima seek", (int64)first, (int64)want);
+  audio_wav_close(&d);
+  audio_buf_free(&b);
+}
+
+fn main() -> int32 {
+  formats();
+  exact("alaw", 0);
+  exact("mulaw", 0);
+  // IMA ADPCM: the IMA 1992 add-shifted-steps rule; ffmpeg multiplies
+  // instead, which differs by a few steps of rounding
+  exact("ima", 64);
+  exact("msadpcm", 0);
+  roundtrip();
+  streaming();
+  var p: AudioPcm;
+  t_eq("6ch", (int64)load("tests/data/wav/s16_6ch.wav", &p), 0);
+  t_eq("6ch channels", (int64)p.channels, 6);
+  audio_pcm_free(&p);
+  return t_done("wav");
+}

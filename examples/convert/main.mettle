@@ -1,0 +1,52 @@
+// convert: change a sound file from one format to another.
+//
+//   convert IN OUT [LEVEL]
+//
+// IN may be WAV or FLAC. OUT is picked by its ending: .wav or .flac
+// (LEVEL 0-8 for FLAC, default 5).
+import "audio/audio";
+import "std/io";
+import "std/conv";
+
+fn ends(s: string, tail: string) -> bool {
+  if (s.length < tail.length) { return false; }
+  var off: int64 = (int64)s.length - (int64)tail.length;
+  for i in 0..(int64)tail.length {
+    if (s[off + i] != tail[i]) { return false; }
+  }
+  return true;
+}
+
+fn main(argc: int32, argv: cstring*) -> int32 {
+  if (argc < 3) { println("usage: convert IN OUT [LEVEL]"); return 2; }
+  var inp: string = str_from_cstr(argv[1]);
+  var outp: string = str_from_cstr(argv[2]);
+  var level: int32 = 5;
+  if (argc > 3) { level = (int32)atoi(argv[3]); }
+  var b: AudioBuf;
+  var rc: int32 = audio_file_read(inp, &b);
+  if (rc != AUDIO_OK) { println("{inp}: {audio_error_text(rc)}"); return 1; }
+  var pcm: AudioPcm;
+  rc = audio_wav_decode(b.data, b.len, &pcm);
+  if (rc == AUDIO_E_FORMAT) { rc = audio_flac_decode(b.data, b.len, &pcm, true); }
+  audio_buf_free(&b);
+  if (rc != AUDIO_OK) { println("{inp}: {audio_error_text(rc)}"); return 1; }
+  var out: AudioBuf;
+  if (ends(outp, ".flac")) {
+    if (pcm.fmt == AUDIO_F32 || pcm.fmt == AUDIO_F64) {
+      var q: AudioPcm;
+      audio_pcm_convert(&pcm, AUDIO_S24, &q);
+      audio_pcm_free(&pcm);
+      pcm = q;
+    }
+    rc = audio_flac_encode(&pcm, level, &out);
+  } else {
+    rc = audio_wav_encode(&pcm, &out);
+  }
+  if (rc == AUDIO_OK) { rc = audio_file_write(outp, out.data, out.len); }
+  if (rc != AUDIO_OK) { println("{outp}: {audio_error_text(rc)}"); return 1; }
+  println("{inp} -> {outp}: {pcm.frames} frames, {pcm.channels} ch, {pcm.rate} Hz, {out.len} bytes");
+  audio_buf_free(&out);
+  audio_pcm_free(&pcm);
+  return 0;
+}

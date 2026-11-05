@@ -1,0 +1,75 @@
+// Shared helpers for the test programs.
+
+import "std/io";
+import "std/mem";
+
+var g_checks: int32 = 0;
+var g_fails: int32 = 0;
+
+export fn t_ok(name: string, cond: bool) {
+  g_checks = g_checks + 1;
+  if (!cond) {
+    g_fails = g_fails + 1;
+    println("FAIL {name}");
+  }
+}
+
+export fn t_eq(name: string, got: int64, want: int64) {
+  g_checks = g_checks + 1;
+  if (got != want) {
+    g_fails = g_fails + 1;
+    println("FAIL {name}: got {got}, want {want}");
+  }
+}
+
+export fn t_near(name: string, got: float64, want: float64, tol: float64) {
+  g_checks = g_checks + 1;
+  var d: float64 = got - want;
+  if (d < 0.0) { d = -d; }
+  if (!(d <= tol)) {
+    g_fails = g_fails + 1;
+    println("FAIL {name}: got {got}, want {want}");
+  }
+}
+
+// xorshift64* so tests repeat.
+var g_rng: uint64 = 88172645463325252;
+export fn t_seed(s: uint64) { g_rng = s; if (g_rng == 0) { g_rng = 1; } }
+export fn t_rand() -> uint64 {
+  g_rng = g_rng ^ (g_rng >> 12);
+  g_rng = g_rng ^ (g_rng << 25);
+  g_rng = g_rng ^ (g_rng >> 27);
+  return g_rng * 2685821657736338717;
+}
+
+export fn t_done(what: string) -> int32 {
+  if (g_fails > 0) {
+    println("{what}: {g_fails} of {g_checks} checks failed");
+    return 1;
+  }
+  println("{what}: {g_checks} checks passed");
+  return 0;
+}
+
+/// a + b in a block from malloc. Under --safe a string made with + has no
+/// allocation record (Mettle report 114), so test paths are built this way.
+export fn t_join(a: string, b: string) -> string {
+  var na: int64 = (int64)a.length;
+  var nb: int64 = (int64)b.length;
+  var p: uint8* = (uint8*)malloc(na + nb + 1);
+  for i in 0..na { p[i] = (uint8)a[i]; }
+  for i in 0..nb { p[na + i] = (uint8)b[i]; }
+  p[na + nb] = 0;
+  var s: string;
+  s.chars = (cstring)p;
+  s.length = (uint64)(na + nb);
+  return s;
+}
+
+/// a + b + c, as t_join.
+export fn t_join3(a: string, b: string, c: string) -> string {
+  var ab: string = t_join(a, b);
+  var s: string = t_join(ab, c);
+  free(ab.chars);
+  return s;
+}
