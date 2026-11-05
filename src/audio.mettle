@@ -12,6 +12,7 @@
 //   dev/    playback and capture devices
 
 import "core/status";
+import "core/amath";
 import "core/buf";
 import "core/bits";
 import "core/pcm";
@@ -19,6 +20,8 @@ import "core/file";
 import "core/md5";
 import "core/bitw";
 import "dsp/convert";
+import "dsp/channels";
+import "dsp/resample";
 import "codec/ogg";
 import "codec/wav";
 import "codec/flac";

@@ -1,0 +1,152 @@
+// Resampling against exact sine waves, alias rejection, streaming in odd
+// pieces, and channel mixing.
+import "audio/audio";
+import "std/mem";
+
+import "tutil";
+
+fn sine(p: AudioPcm*, frames: int64, rate: int32, hz: float64, ch: int32) {
+  audio_pcm_alloc(p, frames, ch, rate, AUDIO_F32);
+  var f: float32* = (float32*)p->data;
+  for i in 0..frames {
+    var v: float64 = 0.5 * audio_sin(2.0 * 3.141592653589793 * hz * (float64)i / (float64)rate);
+    for c in 0..ch { f[i * (int64)ch + (int64)c] = (float32)v; }
+  }
+}
+
+// Error against the ideal sine, skipping the edges, in dB below the signal.
+fn error_db(p: AudioPcm*, hz: float64) -> float64 {
+  var f: float32* = (float32*)p->data;
+  var se: float64 = 0.0;
+  var ss: float64 = 0.0;
+  for i in 200..p->frames - 200 {
+    var want: float64 = 0.5 * audio_sin(2.0 * 3.141592653589793 * hz * (float64)i / (float64)p->rate);
+    var d: float64 = (float64)f[i * (int64)p->channels] - want;
+    se = se + d * d;
+    ss = ss + want * want;
+  }
+  if (se <= 0.0) { return 200.0; }
+  var r: float64 = ss / se;
+  // 10 log10(r)
+  var db: float64 = 0.0;
+  while (r >= 10.0) { r = r / 10.0; db = db + 10.0; }
+  while (r < 1.0) { r = r * 10.0; db = db - 10.0; }
+  return db + 10.0 * (r - 1.0) / 9.0 * 0.95;   // rough within 1 dB
+}
+
+fn rms(p: AudioPcm*) -> float64 {
+  var f: float32* = (float32*)p->data;
+  var s: float64 = 0.0;
+  for i in 200..p->frames - 200 { s = s + (float64)f[i] * (float64)f[i]; }
+  return s / (float64)(p->frames - 400);
+}
+
+fn resample_tests() {
+  var rates: int32[8] = [44100, 48000, 48000, 22050, 8000, 96000, 44100, 11025];
+  var outs: int32[8] = [48000, 44100, 8000, 44100, 48000, 44100, 44100, 48000];
+  for t in 0..8 {
+    for q in 0..3 {
+      var quality: int32 = (int32)q * 5;
+      var src: AudioPcm;
+      sine(&src, 20000, rates[t], 1000.0, 2);
+      var dst: AudioPcm;
+      t_eq("resample", (int64)audio_pcm_resample(&src, outs[t], quality, &dst), 0);
+      var want: int64 = (20000 * (int64)outs[t] + (int64)rates[t] - 1) / (int64)rates[t];
+      t_eq("length", dst.frames, want);
+      var db: float64 = error_db(&dst, 1000.0);
+      var need: float64 = 40.0;
+      if (quality >= 5) { need = 70.0; }
+      if (quality >= 10) { need = 80.0; }
+      t_ok("{rates[t]}->{outs[t]} q{quality}: {db} dB", db >= need);
+      audio_pcm_free(&src);
+      audio_pcm_free(&dst);
+    }
+  }
+  // a tone above the new Nyquist must be removed
+  var src: AudioPcm;
+  sine(&src, 48000, 48000, 6000.0, 1);
+  var dst: AudioPcm;
+  audio_pcm_resample(&src, 8000, 5, &dst);
+  t_ok("alias removed ({rms(&dst)})", rms(&dst) < 0.000001);
+  audio_pcm_free(&src);
+  audio_pcm_free(&dst);
+}
+
+// Feeding odd-sized pieces gives the same samples as one call.
+fn streaming() {
+  var src: AudioPcm;
+  sine(&src, 10000, 44100, 440.0, 2);
+  var a: AudioResampler;
+  var b: AudioResampler;
+  audio_resampler_init(&a, 2, 44100, 48000, 4);
+  audio_resampler_init(&b, 2, 44100, 48000, 4);
+  var oa: float32* = (float32*)malloc(12000 * 8);
+  var ob: float32* = (float32*)malloc(12000 * 8);
+  var f: float32* = (float32*)src.data;
+  var used: int64 = 0;
+  var na: int64 = audio_resample(&a, f, 10000, &used, oa, 12000);
+  var nb: int64 = 0;
+  var at: int64 = 0;
+  while (at < 10000) {
+    var k: int64 = 1 + (int64)(t_rand() % 700);
+    if (k > 10000 - at) { k = 10000 - at; }
+    var u: int64 = 0;
+    nb = nb + audio_resample(&b, f + at * 2, k, &u, ob + nb * 2, 12000 - nb);
+    at = at + u;
+  }
+  t_eq("pieces count", nb, na);
+  var same: bool = true;
+  for i in 0..na * 2 { if (oa[i] != ob[i]) { same = false; } }
+  t_ok("pieces same", same);
+  free(oa);
+  free(ob);
+  audio_resampler_free(&a);
+  audio_resampler_free(&b);
+  audio_pcm_free(&src);
+}
+
+fn channel_tests() {
+  var m: float32[64];
+  t_eq("matrix", (int64)audio_channel_matrix(6, 0, 2, 0, &m[0]), 0);
+  // 5.1 to stereo: L gets FL, FC, BL; not FR, LFE
+  t_ok("FL->L", m[0] > 0.0);
+  t_ok("FR not in L", m[1] == 0.0);
+  t_ok("FC->L", m[2] > 0.0);
+  t_ok("LFE dropped", m[3] == 0.0);
+  t_ok("BR->R", m[6 + 5] > 0.0);
+  var sum: float32 = 0.0;
+  for i in 0..6 { sum = sum + m[i]; }
+  t_ok("no clip", sum <= 1.0001);
+  var mono: AudioPcm;
+  sine(&mono, 100, 48000, 440.0, 1);
+  var st: AudioPcm;
+  t_eq("mono->stereo", (int64)audio_pcm_channels(&mono, 2, &st), 0);
+  var f: float32* = (float32*)st.data;
+  t_ok("both sides", f[20] == f[21] && f[20] != 0.0);
+  var back: AudioPcm;
+  audio_pcm_channels(&st, 1, &back);
+  t_eq("frames", back.frames, 100);
+  audio_pcm_free(&mono);
+  audio_pcm_free(&st);
+  audio_pcm_free(&back);
+  for ic in 1..=8 {
+    for oc in 1..=8 {
+      t_eq("matrix {ic}->{oc}", (int64)audio_channel_matrix((int32)ic, 0, (int32)oc, 0, &m[0]), 0);
+      // every input with a place somewhere reaches some output
+      var reach: bool = true;
+      for i in 0..ic {
+        var t: float32 = 0.0;
+        for o in 0..oc { t = t + m[o * ic + i]; }
+        if (t <= 0.0 && !(i == 3 && ic >= 4)) { reach = false; }
+      }
+      t_ok("reach {ic}->{oc}", reach);
+    }
+  }
+}
+
+fn main() -> int32 {
+  resample_tests();
+  streaming();
+  channel_tests();
+  return t_done("dsp");
+}

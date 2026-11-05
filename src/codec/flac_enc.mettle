@@ -13,7 +13,7 @@
 // subset and carries the MD5 of the samples and a seek table.
 
 import "std/mem";
-import { cos } from "std/math";
+import "../core/amath";
 import "../core/status";
 import "../core/buf";
 import "../core/bitw";
@@ -87,8 +87,8 @@ fn fe_tukey(w: float64*, n: int32, from: int32, len: int32, p: float64) {
   var t: int32 = (int32)(p * (float64)len / 2.0);
   for i in 0..len {
     var v: float64 = 1.0;
-    if (t > 0 && i < t) { v = 0.5 - 0.5 * cos(3.141592653589793 * (float64)i / (float64)t); }
-    else if (t > 0 && i >= len - t) { v = 0.5 - 0.5 * cos(3.141592653589793 * (float64)(len - 1 - i) / (float64)t); }
+    if (t > 0 && i < t) { v = 0.5 - 0.5 * audio_cos(3.141592653589793 * (float64)i / (float64)t); }
+    else if (t > 0 && i >= len - t) { v = 0.5 - 0.5 * audio_cos(3.141592653589793 * (float64)(len - 1 - i) / (float64)t); }
     w[from + i] = v;
   }
 }
