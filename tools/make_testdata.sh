@@ -56,10 +56,20 @@ ff $SRC $MIX -ac 1 -ar 22050 -c:a libmp3lame -b:a 32k $D/mp3/mpeg2_mono.mp3
 ff $SRC $MIX -ac 1 -ar 8000 -c:a libmp3lame -b:a 8k $D/mp3/mpeg25.mp3
 ff $SRC $MIX -c:a libmp3lame -b:a 128k -joint_stereo 0 $D/mp3/stereo.mp3
 
+# Layer II, the shine encoder, and sharp clicks (short blocks)
+ff $SRC $MIX -c:a mp2 -b:a 192k $D/mp3/l2.mp2
+ff $SRC $MIX -ac 1 -ar 22050 -c:a mp2 -b:a 64k $D/mp3/l2_lsf.mp2
+ff $SRC $MIX -c:a libshine -b:a 128k $D/mp3/shine.mp3
+ff -f lavfi -i "aevalsrc=if(lt(mod(t\,0.25)\,0.004)\,0.9*sin(2*PI*3000*t)\,0.02*sin(2*PI*200*t))|0.5*sin(2*PI*300*t):s=44100:d=1.5" -c:a libmp3lame -b:a 96k $D/mp3/clicks.mp3
+
 # Reference decodes as float32 (not kept in git; tests skip the
 # comparison when they are missing), interleaved, at the file's own rate
 for f in $D/vorbis/*.ogg $D/opus/*.opus $D/mp3/*.mp3; do
   ff -i $f -f f32le -c:a pcm_f32le ${f%.*}.f32
+done
+# Layer II against ffmpeg's float decoder (its default one is fixed point)
+for f in $D/mp3/*.mp2; do
+  ff -c:a mp2float -i $f -f f32le -c:a pcm_f32le ${f%.*}.f32
 done
 
 # Reference decodes of the lossy WAV codings as s16 (small, kept in git)

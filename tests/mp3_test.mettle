@@ -1,0 +1,385 @@
+// MP3: every test file against ffmpeg's decode (frame count, largest
+// error, SNR), seeking against a straight decode, tags and garbage, and a
+// fuzz loop over broken copies of the files (run it under -p safe).
+import "audio/codec/mp3";
+import "audio/core/file";
+import "audio/core/buf";
+import "audio/core/status";
+import "std/mem";
+import "std/io";
+import "audio/core/amath";
+import "std/bench";
+import "tutil";
+
+struct Dec {
+  data: float32*;
+  frames: int64;
+  channels: int32;
+  rate: int32;
+  info_frames: int64;
+}
+
+fn load(path: string, b: AudioBuf*) -> bool {
+  memset(b, 0, sizeof(AudioBuf));
+  if (audio_file_read(path, b) != AUDIO_OK) { return false; }
+  return true;
+}
+
+// Decodes a whole stream into d (data from malloc). Returns the status of open.
+fn decode_all(p: uint8*, n: int64, d: Dec*) -> int32 {
+  memset(d, 0, sizeof(Dec));
+  var m: AudioMp3;
+  var rc: int32 = audio_mp3_open(&m, p, n);
+  if (rc != AUDIO_OK) { audio_mp3_close(&m); return rc; }
+  d->channels = m.info.channels;
+  d->rate = m.info.rate;
+  d->info_frames = m.info.frames;
+  var cap: int64 = 4096;
+  var buf: float32* = (float32*)malloc(cap * (int64)d->channels * 4);
+  var got: int64 = 0;
+  while (audio_mp3_next(&m) == AUDIO_OK) {
+    var k: int64 = (int64)m.out_frames;
+    if (got + k > cap) {
+      var ncap: int64 = cap * 2;
+      while (ncap < got + k) { ncap = ncap * 2; }
+      var nb: float32* = (float32*)malloc(ncap * (int64)d->channels * 4);
+      memcpy(nb, buf, got * (int64)d->channels * 4);
+      free(buf);
+      buf = nb;
+      cap = ncap;
+    }
+    memcpy(buf + got * (int64)d->channels, m.out, k * (int64)d->channels * 4);
+    got = got + k;
+  }
+  audio_mp3_close(&m);
+  d->data = buf;
+  d->frames = got;
+  return AUDIO_OK;
+}
+
+fn file_test(name: string, ext: string, want_ch: int32, want_rate: int32, tol: float64, min_snr: float64) {
+  var path: string = t_join3("tests/data/mp3/", name, ext);
+  var b: AudioBuf;
+  if (!load(path, &b)) {
+    t_ok("{name} read", false);
+    free(path.chars);
+    return;
+  }
+  free(path.chars);
+  var d: Dec;
+  var rc: int32 = decode_all(b.data, b.len, &d);
+  t_eq("{name} open", (int64)rc, 0);
+  if (rc != AUDIO_OK) { audio_buf_free(&b); return; }
+  t_eq("{name} channels", (int64)d.channels, (int64)want_ch);
+  t_eq("{name} rate", (int64)d.rate, (int64)want_rate);
+  t_eq("{name} frames = info", d.frames, d.info_frames);
+
+  var rpath: string = t_join3("tests/data/mp3/", name, ".f32");
+  var r: AudioBuf;
+  if (load(rpath, &r)) {
+    var rf: float32* = (float32*)r.data;
+    var rframes: int64 = r.len / 4 / (int64)d.channels;
+    t_eq("{name} frames = ffmpeg", d.frames, rframes);
+    var n: int64 = d.frames;
+    if (rframes < n) { n = rframes; }
+    var maxe: float64 = 0.0;
+    var se: float64 = 0.0;
+    var ss: float64 = 0.0;
+    for i in 0..(n * (int64)d.channels) {
+      var e: float64 = (float64)d.data[i] - (float64)rf[i];
+      se = se + e * e;
+      ss = ss + (float64)rf[i] * (float64)rf[i];
+      if (e < 0.0) { e = -e; }
+      if (e > maxe) { maxe = e; }
+    }
+    var snr: float64 = 200.0;
+    if (se > 0.0) { snr = 10.0 * audio_log10(ss / se); }
+    println("  {name}: {d.frames} frames, max error {maxe}, SNR {snr} dB");
+    t_ok("{name} max error {maxe}", maxe <= tol);
+    t_ok("{name} snr {snr}", snr >= min_snr);
+    audio_buf_free(&r);
+  } else {
+    println("  {name}: no reference, compare skipped");
+  }
+  free(rpath.chars);
+  free(d.data);
+  audio_buf_free(&b);
+}
+
+// Seeking to a frame must give the same samples as decoding up to it.
+fn seek_test(name: string) {
+  var path: string = t_join3("tests/data/mp3/", name, ".mp3");
+  var b: AudioBuf;
+  var ok: bool = load(path, &b);
+  free(path.chars);
+  if (!ok) { t_ok("{name} read", false); return; }
+  var d: Dec;
+  decode_all(b.data, b.len, &d);
+  var m: AudioMp3;
+  t_eq("{name} seek open", (int64)audio_mp3_open(&m, b.data, b.len), 0);
+  var ch: int64 = (int64)d.channels;
+  var targets: int64[9] = [0, 1, 575, 1152, 4000, 33333, 50001, 0, 65000];
+  for ti in 0..9 {
+    var t: int64 = targets[ti];
+    if (t >= d.frames) { t = d.frames - 100; }
+    t_eq("{name} seek {t}", (int64)audio_mp3_seek(&m, t), 0);
+    var pos: int64 = t;
+    var maxe: float64 = 0.0;
+    var count: int64 = 0;
+    while (count < 3000 && audio_mp3_next(&m) == AUDIO_OK) {
+      for i in 0..((int64)m.out_frames * ch) {
+        if (pos * ch + i >= d.frames * ch) { break; }
+        var e: float64 = (float64)m.out[i] - (float64)d.data[pos * ch + i];
+        if (e < 0.0) { e = -e; }
+        if (e > maxe) { maxe = e; }
+      }
+      pos = pos + (int64)m.out_frames;
+      count = count + (int64)m.out_frames;
+    }
+    t_ok("{name} seek {t} same samples ({maxe})", maxe <= 0.000001);
+    t_ok("{name} seek {t} got samples", count > 0);
+  }
+  // seek to the end, then read to the end after a seek near it
+  t_eq("{name} seek end", (int64)audio_mp3_seek(&m, d.frames), 0);
+  t_eq("{name} end after seek", (int64)audio_mp3_next(&m), (int64)AUDIO_END);
+  audio_mp3_seek(&m, d.frames - 10);
+  var left: int64 = 0;
+  while (audio_mp3_next(&m) == AUDIO_OK) { left = left + (int64)m.out_frames; }
+  t_eq("{name} last 10", left, 10);
+  t_ok("{name} bad seek", audio_mp3_seek(&m, -1) < 0);
+  audio_mp3_close(&m);
+  free(d.data);
+  audio_buf_free(&b);
+}
+
+// ID3v2 in front, garbage between frames, ID3v1 and APE at the end.
+fn tags_test() {
+  var b: AudioBuf;
+  if (!load("tests/data/mp3/128k.mp3", &b)) { t_ok("tags read", false); return; }
+  var base: Dec;
+  decode_all(b.data, b.len, &base);
+  var n: int64 = b.len;
+  var cap: int64 = n + 8192;
+  var q: uint8* = (uint8*)calloc(cap, 1);
+  var k: int64 = 0;
+  // ID3v2.4, 1000 bytes of body with a fake frame sync inside
+  q[0] = 'I'; q[1] = 'D'; q[2] = '3'; q[3] = 4; q[4] = 0; q[5] = 0;
+  q[6] = 0; q[7] = 0; q[8] = (uint8)(1000 >> 7); q[9] = (uint8)(1000 & 127);
+  for i in 0..1000 { q[10 + i] = (uint8)(t_rand() >> 56); }
+  q[20] = 0xFF; q[21] = 0xFB; q[22] = 0x90; q[23] = 0x64;
+  k = 1010;
+  memcpy(q + k, b.data, n);
+  k = k + n;
+  // APEv2 with header, then ID3v1
+  var ape: int64 = k;
+  var items: int64 = 40;
+  for i in 0..(32 + items + 32) { q[k + i] = 0; }
+  var tg: string = "APETAGEX";
+  for i in 0..8 { q[k + i] = (uint8)tg[i]; q[k + 32 + items + i] = (uint8)tg[i]; }
+  var foot: int64 = k + 32 + items;
+  q[foot + 12] = (uint8)(items + 32);
+  q[foot + 23] = 0x80;
+  q[k + 12] = (uint8)(items + 32);
+  q[k + 23] = 0xA0;
+  k = k + 32 + items + 32;
+  q[k] = 'T'; q[k + 1] = 'A'; q[k + 2] = 'G';
+  for i in 3..128 { q[k + i] = 0xFF; }
+  k = k + 128;
+  t_ok("ape placed", ape > 0);
+  var d: Dec;
+  t_eq("tags open", (int64)decode_all(q, k, &d), 0);
+  t_eq("tags frames", d.frames, base.frames);
+  var maxe: float64 = 0.0;
+  if (d.frames == base.frames) {
+    for i in 0..(d.frames * 2) {
+      var e: float64 = (float64)d.data[i] - (float64)base.data[i];
+      if (e < 0.0) { e = -e; }
+      if (e > maxe) { maxe = e; }
+    }
+  }
+  t_ok("tags same samples ({maxe})", maxe == 0.0);
+  free(d.data);
+
+  // 300 bytes of garbage (with 0xFF bytes) after the 20th frame: the
+  // decoder must skip it and go on.
+  var m: AudioMp3;
+  audio_mp3_open(&m, b.data, b.len);
+  var off: int64 = m.first;
+  for i in 0..20 {
+    var h: uint8* = b.data + off;
+    off = off + (int64)(audio_mp3_hdr_frame_bytes(h, 0) + audio_mp3_hdr_padding(h));
+  }
+  audio_mp3_close(&m);
+  memcpy(q, b.data, off);
+  for i in 0..300 {
+    var v: uint8 = (uint8)(t_rand() >> 56);
+    if (i % 7 == 0) { v = 0xFF; }
+    q[off + i] = v;
+  }
+  memcpy(q + off + 300, b.data + off, n - off);
+  t_eq("garbage open", (int64)decode_all(q, n + 300, &d), 0);
+  t_eq("garbage frames", d.frames, base.frames);
+  free(d.data);
+
+  // junk in front and no tag: still found
+  for i in 0..500 { q[i] = (uint8)(t_rand() >> 56); }
+  memcpy(q + 500, b.data, n);
+  t_eq("junk front open", (int64)decode_all(q, n + 500, &d), 0);
+  t_eq("junk front frames", d.frames, base.frames);
+  free(d.data);
+
+  // not an mp3 at all
+  for i in 0..4000 { q[i] = (uint8)(t_rand() >> 56); }
+  t_ok("random is not mp3", decode_all(q, 4000, &d) < 0);
+
+  // Layer I (no encoder at hand): 20 silent mono frames at 128 kbit/s,
+  // 136 bytes each with every bit allocation 0
+  memset(q, 0, 136 * 20);
+  for f in 0..20 {
+    q[f * 136] = 0xFF;
+    q[f * 136 + 1] = 0xFF;
+    q[f * 136 + 2] = 0x40;
+    q[f * 136 + 3] = 0xC0;
+  }
+  t_eq("layer 1 open", (int64)decode_all(q, 136 * 20, &d), 0);
+  t_eq("layer 1 frames", d.frames, 20 * 384);
+  t_eq("layer 1 channels", (int64)d.channels, 1);
+  var nz: int64 = 0;
+  for i in 0..d.frames { if (d.data[i] != (float32)0.0) { nz = nz + 1; } }
+  t_eq("layer 1 silent", nz, 0);
+  free(d.data);
+  // random frame bodies: must decode without trouble
+  for r in 0..20 {
+    for f in 0..20 {
+      for i in 4..136 { q[f * 136 + i] = (uint8)(t_rand() >> 56); }
+    }
+    if (decode_all(q, 136 * 20, &d) == AUDIO_OK) {
+      t_eq("layer 1 random frames", d.frames, 20 * 384);
+      free(d.data);
+    }
+  }
+  free(q);
+  free(base.data);
+  audio_buf_free(&b);
+}
+
+fn mutate(src: uint8*, n: int64, dst: uint8*, cap: int64) -> int64 {
+  var m: int64 = n;
+  memcpy(dst, src, n);
+  var kind: int64 = (int64)(t_rand() % 6);
+  var times: int64 = 1 + (int64)(t_rand() % 8);
+  for t in 0..times {
+    if (m <= 0) { break; }
+    var at: int64 = (int64)(t_rand() % (uint64)m);
+    if (kind == 0) {
+      dst[at] = dst[at] ^ (uint8)(1 << (int32)(t_rand() % 8));
+    } else if (kind == 1) {
+      var v: uint64 = t_rand() % 4;
+      if (v == 0) { dst[at] = 0; } else if (v == 1) { dst[at] = 255; } else { dst[at] = (uint8)(t_rand() >> 56); }
+    } else if (kind == 2) {
+      m = at;
+      break;
+    } else if (kind == 3) {
+      var from: int64 = (int64)(t_rand() % (uint64)m);
+      var len: int64 = 1 + (int64)(t_rand() % 64);
+      if (from + len > m) { len = m - from; }
+      if (at + len > m) { len = m - at; }
+      memmove(dst + at, dst + from, len);
+    } else if (kind == 4) {
+      var len: int64 = 1 + (int64)(t_rand() % 16);
+      if (m + len > cap) { break; }
+      memmove(dst + at + len, dst + at, m - at);
+      for k in 0..len { dst[at + k] = (uint8)(t_rand() >> 56); }
+      m = m + len;
+    } else {
+      // header bytes and side info of a frame near the start
+      var h: int64 = (int64)(t_rand() % 512);
+      if (h < m) { dst[h] = (uint8)(t_rand() >> 56); }
+    }
+  }
+  return m;
+}
+
+fn fuzz(name: string, ext: string, rounds: int64) {
+  var path: string = t_join3("tests/data/mp3/", name, ext);
+  var b: AudioBuf;
+  var ok: bool = load(path, &b);
+  free(path.chars);
+  if (!ok) { t_ok("{name} fuzz read", false); return; }
+  var cap: int64 = b.len + 256;
+  var q: uint8* = (uint8*)malloc(cap);
+  var opened: int64 = 0;
+  for r in 0..rounds {
+    var n: int64 = mutate(b.data, b.len, q, cap);
+    var m: AudioMp3;
+    if (audio_mp3_open(&m, q, n) == AUDIO_OK) {
+      opened = opened + 1;
+      var steps: int64 = 0;
+      var total: int64 = 0;
+      while (steps < 100000) {
+        var rc: int32 = audio_mp3_next(&m);
+        if (rc != AUDIO_OK) { break; }
+        total = total + (int64)m.out_frames;
+        steps = steps + 1;
+      }
+      if (total != m.info.frames) { t_eq("{name} fuzz {r} length", total, m.info.frames); }
+      if (m.info.frames > 10) {
+        audio_mp3_seek(&m, (int64)(t_rand() % (uint64)m.info.frames));
+        audio_mp3_next(&m);
+      }
+    }
+    audio_mp3_close(&m);
+  }
+  t_ok("{name} fuzz opened some", opened > 0);
+  free(q);
+  audio_buf_free(&b);
+}
+
+fn speed(name: string) {
+  var path: string = t_join3("tests/data/mp3/", name, ".mp3");
+  var b: AudioBuf;
+  var ok: bool = load(path, &b);
+  free(path.chars);
+  if (!ok) { return; }
+  var t0: int64 = bench_time_us();
+  var frames: int64 = 0;
+  for k in 0..10 {
+    var m: AudioMp3;
+    audio_mp3_open(&m, b.data, b.len);
+    while (audio_mp3_next(&m) == AUDIO_OK) { frames = frames + (int64)m.out_frames; }
+    audio_mp3_close(&m);
+  }
+  var t1: int64 = bench_time_us();
+  var us: int64 = (t1 - t0) / 10;
+  println("  speed {name}: {us} us per decode of {frames / 10} frames");
+  audio_buf_free(&b);
+}
+
+fn main() -> int32 {
+  file_test("128k", ".mp3", 2, 44100, 0.0001, 70.0);
+  file_test("320k", ".mp3", 2, 44100, 0.0001, 70.0);
+  file_test("vbr0", ".mp3", 2, 44100, 0.0001, 70.0);
+  file_test("stereo", ".mp3", 2, 44100, 0.0001, 70.0);
+  file_test("mpeg2_mono", ".mp3", 1, 22050, 0.0001, 70.0);
+  file_test("mpeg25", ".mp3", 1, 8000, 0.0001, 70.0);
+  file_test("shine", ".mp3", 2, 44100, 0.0001, 70.0);
+  file_test("clicks", ".mp3", 2, 44100, 0.0001, 70.0);
+  file_test("l2", ".mp2", 2, 44100, 0.0001, 60.0);
+  file_test("l2_lsf", ".mp2", 1, 22050, 0.0001, 60.0);
+  seek_test("128k");
+  seek_test("vbr0");
+  seek_test("mpeg2_mono");
+  seek_test("mpeg25");
+  tags_test();
+  var rounds: int64 = 60;
+  fuzz("128k", ".mp3", rounds);
+  fuzz("vbr0", ".mp3", rounds);
+  fuzz("mpeg2_mono", ".mp3", rounds);
+  fuzz("mpeg25", ".mp3", rounds);
+  fuzz("clicks", ".mp3", rounds);
+  fuzz("l2", ".mp2", rounds);
+  fuzz("l2_lsf", ".mp2", rounds);
+  speed("128k");
+  speed("320k");
+  return t_done("mp3");
+}

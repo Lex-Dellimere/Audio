@@ -1,0 +1,50 @@
+// Sound devices, with silence only: ALSA's "null" device (which throws
+// samples away, or gives zeros when recording) and a silent stream on the
+// default device. A machine without the sound libraries or a server skips
+// those parts.
+import "audio/audio";
+import "std/thread" as th;
+import "tutil";
+
+var g_calls: int32 = 0;
+var g_frames: int64 = 0;
+
+fn silence(user: rawptr, out: float32*, frames: int32, ch: int32) {
+  for i in 0..(int64)frames * (int64)ch { out[i] = 0.0; }
+  th.InterlockedIncrement(&g_calls);
+  g_frames = g_frames + (int64)frames;
+}
+
+fn listen(user: rawptr, buf: float32*, frames: int32, ch: int32) {
+  th.InterlockedIncrement(&g_calls);
+  g_frames = g_frames + (int64)frames;
+}
+
+fn run(what: string, playback: bool, name: string, ch: int32) {
+  g_calls = 0;
+  g_frames = 0;
+  var d: AudioDevice;
+  var cb: fn(rawptr, float32*, int32, int32) -> void = &silence;
+  if (!playback) { cb = &listen; }
+  var rc: int32 = audio_device_open(&d, playback, name, 48000, ch, 256, cb, (rawptr)0);
+  if (rc == AUDIO_E_DEVICE) { println("  {what}: no device, skipped"); return; }
+  t_eq(what + " open", (int64)rc, 0);
+  if (rc != 0) { return; }
+  t_eq(what + " start", (int64)audio_device_start(&d), 0);
+  th.Sleep(300);
+  audio_device_stop(&d);
+  t_eq(what + " status", (int64)audio_device_status(&d), 0);
+  t_ok(what + " callbacks ({g_calls})", g_calls > 3);
+  audio_device_close(&d);
+}
+
+fn main() -> int32 {
+  run("alsa null play", true, "null", 2);
+  run("alsa null play 5.1", true, "null", 6);
+  run("alsa null record", false, "null", 1);
+  run("default play (silent)", true, "", 2);
+  // bad arguments
+  var d: AudioDevice;
+  t_eq("bad rate", (int64)audio_device_open(&d, true, "", 10, 2, 256, &silence, (rawptr)0), (int64)AUDIO_E_ARG);
+  return t_done("device");
+}

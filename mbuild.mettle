@@ -11,8 +11,15 @@ fn project() {
   mb_meta("license", "Apache-2.0");
   mb_meta("repository", "https://github.com/Lex-Dellimere/Audio");
   mb_import_root("src");
+  // the sound libraries load at run time (dlopen) on Linux
+  mb_on("linux");
+  mb_link_libs("c");
+  mb_on("windows");
+  mb_link_libs("ole32, kernel32");
+  mb_on("");
   mb_bin("bench", "bench/main.mettle");
   mb_bin("convert", "examples/convert/main.mettle");
+  mb_bin("tone", "examples/tone/main.mettle");
   // `mbuild -p safe test`: every memory access is bounds checked.
   mb_profile("safe");
   mb_inherits("release");
