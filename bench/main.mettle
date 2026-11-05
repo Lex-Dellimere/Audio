@@ -1,12 +1,22 @@
-// bench: time the decoders on files given on the command line (or the
-// ones `mbuild bench` makes in .mbuild/bench). Prints milliseconds (best of
-// five runs) and how many times faster than real time.
+// bench: time decoding (any format) and resampling.
+//
+//   bench FILE...     decode each file, best of five runs
+//   bench             the files `mbuild bench` makes in .mbuild/bench
+//
+// Prints milliseconds and how many times faster than real time.
 import "audio/audio";
+import "audio/codec/stream";
 import "std/io";
 import "std/bench";
 import "std/conv";
 
-fn run(path: string) {
+fn report(what: string, us: int64, frames: int64, rate: int32) {
+  var secs: float64 = (float64)frames / (float64)rate;
+  var x: float64 = secs * 1000000.0 / (float64)us;
+  println("{what}: {us / 1000} ms, {(int64)x}x real time");
+}
+
+fn decode(path: string) {
   var b: AudioBuf;
   if (audio_file_read(path, &b) != AUDIO_OK) { println("missing {path}"); return; }
   var best: int64 = -1;
@@ -15,7 +25,7 @@ fn run(path: string) {
   for r in 0..5 {
     var t0: int64 = bench_time_us();
     var pcm: AudioPcm;
-    var rc: int32 = audio_flac_decode(b.data, b.len, &pcm, false);
+    var rc: int32 = audio_load(b.data, b.len, &pcm);
     var t: int64 = bench_time_us() - t0;
     if (rc != AUDIO_OK) { println("{path}: {audio_error_text(rc)}"); break; }
     frames = pcm.frames;
@@ -23,16 +33,37 @@ fn run(path: string) {
     audio_pcm_free(&pcm);
     if (best < 0 || t < best) { best = t; }
   }
-  if (best > 0) {
-    var secs: float64 = (float64)frames / (float64)rate;
-    var x: float64 = secs * 1000000.0 / (float64)best;
-    println("{path}: {best / 1000} ms, {x}x real time");
-  }
+  if (best > 0) { report(path, best, frames, rate); }
   audio_buf_free(&b);
 }
 
+fn resample(q: int32) {
+  var src: AudioPcm;
+  audio_pcm_alloc(&src, 44100 * 30, 2, 44100, AUDIO_F32);
+  var f: float32* = (float32*)src.data;
+  for i in 0..44100 * 30 * 2 { f[i] = (float32)audio_sin((float64)i * 0.01) * 0.5; }
+  var best: int64 = -1;
+  for r in 0..3 {
+    var dst: AudioPcm;
+    var t0: int64 = bench_time_us();
+    audio_pcm_resample(&src, 48000, q, &dst);
+    var t: int64 = bench_time_us() - t0;
+    audio_pcm_free(&dst);
+    if (best < 0 || t < best) { best = t; }
+  }
+  report("resample 44.1k->48k stereo quality {q}", best, src.frames, 44100);
+  audio_pcm_free(&src);
+}
+
 fn main(argc: int32, argv: cstring*) -> int32 {
-  if (argc < 2) { run(".mbuild/bench/long.flac"); return 0; }
-  for i in 1..argc { run(str_from_cstr(argv[i])); }
+  if (argc < 2) {
+    var names: string[5] = [".mbuild/bench/long.flac", ".mbuild/bench/long.mp3", ".mbuild/bench/long.ogg", ".mbuild/bench/long.opus", ".mbuild/bench/long.wav"];
+    for i in 0..5 { decode(names[i]); }
+    resample(0);
+    resample(4);
+    resample(10);
+    return 0;
+  }
+  for i in 1..argc { decode(str_from_cstr(argv[i])); }
   return 0;
 }

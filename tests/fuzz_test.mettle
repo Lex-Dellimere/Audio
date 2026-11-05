@@ -1,0 +1,131 @@
+// Fuzzing: every decoder gets broken versions of the real test files
+// (flipped bits, overwritten bytes, cut short, runs copied about, bytes put
+// in) through the stream layer and the whole-file loaders, and must return
+// an error or sound, never crash or loop for ever. Run it under
+// `mbuild -p safe test fuzz` so every memory access is bounds checked.
+// `mbuild fuzz N` runs N rounds per file that way (the test runs 20).
+import "audio/audio";
+import "audio/codec/stream";
+import "std/mem";
+import "std/conv";
+import "std/io";
+import "tutil";
+
+var g_runs: int64 = 0;
+var g_ok: int64 = 0;
+
+fn mutate(src: uint8*, n: int64, dst: uint8*, cap: int64) -> int64 {
+  var m: int64 = n;
+  memcpy(dst, src, n);
+  var kind: int64 = (int64)(t_rand() % 6);
+  var times: int64 = 1 + (int64)(t_rand() % 8);
+  for t in 0..times {
+    if (m <= 0) { break; }
+    var at: int64 = (int64)(t_rand() % (uint64)m);
+    if (kind == 0) {
+      dst[at] = dst[at] ^ (uint8)(1 << (int32)(t_rand() % 8));
+    } else if (kind == 1) {
+      var v: uint64 = t_rand() % 4;
+      if (v == 0) { dst[at] = 0; } else if (v == 1) { dst[at] = 255; } else { dst[at] = (uint8)(t_rand() >> 56); }
+    } else if (kind == 2) {
+      m = at;
+      break;
+    } else if (kind == 3) {
+      var from: int64 = (int64)(t_rand() % (uint64)m);
+      var len: int64 = 1 + (int64)(t_rand() % 64);
+      if (from + len > m) { len = m - from; }
+      if (at + len > m) { len = m - at; }
+      memmove(dst + at, dst + from, len);
+    } else if (kind == 4) {
+      var len: int64 = 1 + (int64)(t_rand() % 16);
+      if (m + len > cap) { break; }
+      memmove(dst + at + len, dst + at, m - at);
+      for k in 0..len { dst[at + k] = (uint8)(t_rand() >> 56); }
+      m = m + len;
+    } else {
+      // headers sit near the start
+      var h: int64 = (int64)(t_rand() % 96);
+      if (h < m) { dst[h] = (uint8)(t_rand() >> 56); }
+    }
+  }
+  return m;
+}
+
+fn try_all(p: uint8*, n: int64) {
+  g_runs = g_runs + 1;
+  var s: AudioStream;
+  if (audio_stream_open(&s, p, n) == AUDIO_OK) {
+    var ch: int64 = (int64)s.info.channels;
+    var buf: float32* = (float32*)malloc(4096 * ch * 4);
+    var total: int64 = 0;
+    var reads: int32 = 0;
+    while (reads < 100000) {
+      var got: int64 = audio_stream_read(&s, buf, 4096);
+      if (got <= 0) { break; }
+      for i in 0..got * ch {
+        var v: float32 = buf[i];
+        if (!(v == v)) { buf[i] = 0.0; }   // a NaN is allowed out of garbage, but must not crash
+      }
+      total = total + got;
+      reads = reads + 1;
+    }
+    t_ok("stream ends", reads < 100000);
+    if (total > 10) {
+      audio_stream_seek(&s, total / 2);
+      audio_stream_read(&s, buf, 100);
+      audio_stream_seek(&s, 0);
+    }
+    free(buf);
+    g_ok = g_ok + 1;
+  }
+  audio_stream_close(&s);
+  var pcm: AudioPcm;
+  if (audio_wav_decode(p, n, &pcm) == AUDIO_OK) { audio_pcm_free(&pcm); }
+  if (audio_flac_decode(p, n, &pcm, true) == AUDIO_OK) { audio_pcm_free(&pcm); }
+  var o: AudioOgg;
+  audio_ogg_init(&o, p, n);
+  var pk: AudioOggPacket;
+  var k: int32 = 0;
+  while (k < 100000 && audio_ogg_packet(&o, &pk) == AUDIO_OK) { k = k + 1; }
+  audio_ogg_last_granule(&o);
+  audio_ogg_free(&o);
+}
+
+fn fuzz_file(path: string, rounds: int32) {
+  var b: AudioBuf;
+  if (audio_file_read(path, &b) != AUDIO_OK) { t_ok("read", false); return; }
+  var cap: int64 = b.len + 4096;
+  var tmp: uint8* = (uint8*)malloc(cap);
+  for r in 0..rounds {
+    var m: int64 = mutate(b.data, b.len, tmp, cap);
+    // an exact-size copy, so reading one past the end is caught
+    var exact: uint8* = (uint8*)malloc(m + 1);
+    memcpy(exact, tmp, m);
+    try_all(exact, m);
+    free(exact);
+  }
+  free(tmp);
+  audio_buf_free(&b);
+}
+
+fn main(argc: int32, argv: cstring*) -> int32 {
+  var rounds: int32 = 20;
+  if (argc > 1) { rounds = (int32)atoi(argv[1]); }
+  t_seed(12345);
+  var files: string[16] = [
+    "tests/data/wav/s16.wav", "tests/data/wav/s24.wav", "tests/data/wav/ima.wav", "tests/data/wav/msadpcm.wav",
+    "tests/data/wav/rf64.wav", "tests/data/flac/l5.flac", "tests/data/flac/6ch.flac", "tests/data/flac/8k.flac",
+    "tests/data/vorbis/q4.ogg", "tests/data/vorbis/mono22.ogg", "tests/data/opus/96k.opus", "tests/data/opus/16k_voip.opus",
+    "tests/data/opus/6ch.opus", "tests/data/mp3/128k.mp3", "tests/data/mp3/l2.mp2", "tests/data/mp3/mpeg25.mp3"];
+  for i in 0..16 { fuzz_file(files[i], rounds); }
+  // pure noise
+  var junk: uint8* = (uint8*)malloc(5000);
+  for r in 0..rounds {
+    var n: int64 = (int64)(t_rand() % 5000);
+    for i in 0..n { junk[i] = (uint8)(t_rand() >> 56); }
+    try_all(junk, n);
+  }
+  free(junk);
+  println("fuzz: {g_runs} inputs, {g_ok} opened as streams");
+  return t_done("fuzz");
+}

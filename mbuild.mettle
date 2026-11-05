@@ -28,3 +28,38 @@ fn project() {
 
 fn deps() {
 }
+
+// bench: make two-minute test files in .mbuild/bench with ffmpeg, time
+// audio on them in release, then ffmpeg's own decoders on the same files.
+fn cmd_bench(a: MbArgs*) -> int32 {
+  var d: string = ".mbuild/bench";
+  var src: string = "-f lavfi -i sine=f=440:d=120 -f lavfi -i anoisesrc=d=120:a=0.3 -filter_complex [0][1]amerge=inputs=2[a] -map [a] -ar 44100";
+  var make: string = "mkdir -p " + d + " && cd " + d + " && if [ ! -f long.opus ]; then " +
+    "ffmpeg -loglevel error -y " + src + " -c:a flac long.flac && " +
+    "ffmpeg -loglevel error -y -i long.flac long.wav && " +
+    "ffmpeg -loglevel error -y -i long.flac -c:a libmp3lame -b:a 192k long.mp3 && " +
+    "ffmpeg -loglevel error -y -i long.flac -c:a libvorbis -q:a 5 long.ogg && " +
+    "ffmpeg -loglevel error -y -i long.flac -ar 48000 -c:a libopus -b:a 128k long.opus; fi";
+  var rc: int32 = mb_sh(make);
+  if (rc != 0) { return rc; }
+  rc = mb_sh("\"$MBUILD_EXE\" run -r bench");
+  if (rc != 0) { return rc; }
+  return mb_sh("for f in long.flac long.mp3 long.ogg long.opus; do printf 'ffmpeg %s: ' $f; " +
+    "ffmpeg -hide_banner -benchmark -threads 1 -i " + d + "/$f -f null - 2>&1 | grep -o 'rtime=[0-9.]*s'; done");
+}
+
+// testdata: remake the test files in tests/data (needs ffmpeg).
+fn cmd_testdata(a: MbArgs*) -> int32 {
+  return mb_sh("sh tools/make_testdata.sh");
+}
+
+// fuzz: run the fuzz test with N rounds per test file (default 300) in the
+// safe profile, where every memory access is bounds checked.
+fn cmd_fuzz(a: MbArgs*) -> int32 {
+  var n: string = "300";
+  if (mb_nargs(a) > 0) { n = mb_arg(a, 0); }
+  var rc: int32 = mb_sh("\"$MBUILD_EXE\" -p safe test fuzz");
+  if (rc != 0) { return rc; }
+  return mb_sh(".mbuild/test-bins/linux/safe/fuzz " + n);
+}
+

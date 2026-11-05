@@ -1,0 +1,359 @@
+// Vorbis decoder: decode the test files and compare with ffmpeg's decode,
+// sample exact seeking, the fast inverse MDCT against the direct formula,
+// and a fuzz loop over broken files (run it under `mbuild -p safe test vorbis`).
+import "audio/codec/vorbis";
+import "audio/codec/vorbis_imdct";
+import "audio/core/file";
+import "audio/core/buf";
+import "audio/core/status";
+import "std/mem";
+import "std/io";
+import "std/bench";
+import "audio/core/amath";
+import "tutil";
+
+const DIR: string = "tests/data/vorbis/";
+
+// Decodes a whole file into a new float block. Returns frames or < 0.
+fn decode_all(p: uint8*, n: int64, out: float32**, chans: int32*) -> int64 {
+  var v: AudioVorbis;
+  var rc: int32 = audio_vorbis_open(&v, p, n);
+  if (rc != AUDIO_OK) { audio_vorbis_close(&v); return (int64)rc; }
+  var ch: int32 = v.info.channels;
+  *chans = ch;
+  var cap: int64 = 65536;
+  var buf: float32* = (float32*)malloc(cap * (int64)ch * 4);
+  var got: int64 = 0;
+  while (audio_vorbis_next(&v) == AUDIO_OK) {
+    var k: int64 = (int64)v.out_frames;
+    if (got + k > cap) {
+      var nc: int64 = cap * 2;
+      while (nc < got + k) { nc = nc * 2; }
+      var nb: float32* = (float32*)malloc(nc * (int64)ch * 4);
+      memcpy(nb, buf, got * (int64)ch * 4);
+      free(buf);
+      buf = nb;
+      cap = nc;
+    }
+    memcpy(buf + got * (int64)ch, v.out, k * (int64)ch * 4);
+    got = got + k;
+  }
+  audio_vorbis_close(&v);
+  *out = buf;
+  return got;
+}
+
+fn compare(name: string) {
+  var path: string = t_join3(DIR, name, ".ogg");
+  var data: AudioBuf;
+  var rc: int32 = audio_file_read(path, &data);
+  free(path.chars);
+  t_ok("{name} read", rc == AUDIO_OK);
+  if (rc != AUDIO_OK) { return; }
+  var pcm: float32* = (float32*)0;
+  var ch: int32 = 0;
+  var t0: int64 = bench_time_us();
+  var frames: int64 = decode_all(data.data, data.len, &pcm, &ch);
+  var t1: int64 = bench_time_us();
+  t_ok("{name} decodes", frames > 0);
+  if (frames <= 0) { audio_buf_free(&data); return; }
+  // info.frames agrees with the decode
+  var v: AudioVorbis;
+  audio_vorbis_open(&v, data.data, data.len);
+  t_eq("{name} info.frames", v.info.frames, frames);
+  audio_vorbis_close(&v);
+
+  var rpath: string = t_join3(DIR, name, ".f32");
+  var ref: AudioBuf;
+  rc = audio_file_read(rpath, &ref);
+  free(rpath.chars);
+  if (rc == AUDIO_OK) {
+    var rf: float32* = (float32*)ref.data;
+    var rframes: int64 = ref.len / 4 / (int64)ch;
+    t_eq("{name} frames", frames, rframes);
+    var m: int64 = frames;
+    if (rframes < m) { m = rframes; }
+    var maxe: float64 = 0.0;
+    var sig: float64 = 0.0;
+    var noise: float64 = 0.0;
+    for i in 0..(m * (int64)ch) {
+      var a: float64 = (float64)pcm[i];
+      var b: float64 = (float64)rf[i];
+      var e: float64 = a - b;
+      if (e < 0.0) { e = -e; }
+      if (e > maxe) { maxe = e; }
+      sig = sig + b * b;
+      noise = noise + (a - b) * (a - b);
+    }
+    var snr: float64 = 200.0;
+    if (noise > 0.0) { snr = 10.0 * audio_log10(sig / noise); }
+    println("  {name}: {frames} frames, {ch} ch, max err {maxe}, snr {snr} dB, {(t1 - t0) / 1000} ms");
+    t_ok("{name} max err", maxe < 0.0001);
+    t_ok("{name} snr", snr > 80.0);
+    audio_buf_free(&ref);
+  } else {
+    println("  {name}: {frames} frames (no reference)");
+  }
+
+  // seeking: each target must give exactly the samples of the full decode
+  var targets: int64[12] = [0, 1, 777, 4096, 31234, frames / 2 + 3, frames - 100, frames - 1, 0, 0, 0, 0];
+  for ti in 8..12 { targets[ti] = (int64)(t_rand() % (uint64)frames); }
+  for ti in 0..12 {
+    var tgt: int64 = targets[ti];
+    if (tgt < 0 || tgt >= frames) { continue; }
+    var s: AudioVorbis;
+    audio_vorbis_open(&s, data.data, data.len);
+    t_eq("{name} seek rc", (int64)audio_vorbis_seek(&s, tgt), 0);
+    var at: int64 = tgt;
+    var bad: int64 = 0;
+    var want: int64 = 3000;
+    if (frames - tgt < want) { want = frames - tgt; }
+    var seen: int64 = 0;
+    while (seen < want && audio_vorbis_next(&s) == AUDIO_OK) {
+      for i in 0..(int64)s.out_frames {
+        if (seen < want) {
+          for c in 0..ch {
+            var x: float32 = s.out[i * (int64)ch + (int64)c];
+            var y: float32 = pcm[(at + i) * (int64)ch + (int64)c];
+            if (x != y) { bad = bad + 1; }
+          }
+          seen = seen + 1;
+        }
+      }
+      at = at + (int64)s.out_frames;
+    }
+    t_eq("{name} seek {tgt} frames", seen, want);
+    t_eq("{name} seek {tgt} same", bad, 0);
+    audio_vorbis_close(&s);
+  }
+  // seeking to the end gives nothing
+  var se: AudioVorbis;
+  audio_vorbis_open(&se, data.data, data.len);
+  audio_vorbis_seek(&se, frames);
+  t_eq("{name} seek end", (int64)audio_vorbis_next(&se), (int64)AUDIO_END);
+  audio_vorbis_close(&se);
+  free(pcm);
+  audio_buf_free(&data);
+}
+
+// Moves every audio page granule by k and fixes the CRCs.
+fn shift_granules(p: uint8*, n: int64, k: int64) {
+  var at: int64 = 0;
+  while (at + 27 <= n) {
+    if (p[at] == 'O' && p[at + 1] == 'g' && p[at + 2] == 'g' && p[at + 3] == 'S') {
+      var nseg: int64 = (int64)p[at + 26];
+      var body: int64 = 0;
+      for i in 0..nseg { body = body + (int64)p[at + 27 + i]; }
+      var g: int64 = 0;
+      for i in 0..8 { g = g | ((int64)p[at + 6 + i] << (8 * (int32)i)); }
+      if (g > 0) {
+        g = g + k;
+        for i in 0..8 { p[at + 6 + i] = (uint8)((g >> (8 * (int32)i)) & 255); }
+      }
+      at = at + 27 + nseg + body;
+    } else {
+      at = at + 1;
+    }
+  }
+  fix_crcs(p, n);
+}
+
+// A first page granule below the decoded count drops samples at the start;
+// one above it starts the stream later in time (nothing dropped).
+fn granule_tests(name: string) {
+  var path: string = t_join3(DIR, name, ".ogg");
+  var data: AudioBuf;
+  var rc: int32 = audio_file_read(path, &data);
+  free(path.chars);
+  if (rc != AUDIO_OK) { return; }
+  var full: float32* = (float32*)0;
+  var ch: int32 = 0;
+  var frames: int64 = decode_all(data.data, data.len, &full, &ch);
+  var copy: uint8* = (uint8*)malloc(data.len);
+  var ks: int64[2] = [-1000, 5000];
+  for ki in 0..2 {
+    var k: int64 = ks[ki];
+    memcpy(copy, data.data, data.len);
+    shift_granules(copy, data.len, k);
+    var pcm: float32* = (float32*)0;
+    var c2: int32 = 0;
+    var got: int64 = decode_all(copy, data.len, &pcm, &c2);
+    var drop: int64 = 0;
+    if (k < 0) { drop = -k; }
+    t_eq("{name} shift {k} frames", got, frames - drop);
+    var bad: int64 = 0;
+    for i in 0..(got * (int64)ch) {
+      if (pcm[i] != full[i + drop * (int64)ch]) { bad = bad + 1; }
+    }
+    t_eq("{name} shift {k} same", bad, 0);
+    // and seeking in the shifted stream
+    var v: AudioVorbis;
+    audio_vorbis_open(&v, copy, data.len);
+    t_eq("{name} shift {k} info", v.info.frames, frames - drop);
+    var tgt: int64 = got / 2 + 11;
+    audio_vorbis_seek(&v, tgt);
+    var ok: bool = audio_vorbis_next(&v) == AUDIO_OK;
+    t_ok("{name} shift {k} seek", ok && v.out[0] == pcm[tgt * (int64)ch]);
+    audio_vorbis_close(&v);
+    free(pcm);
+  }
+  free(copy);
+  free(full);
+  audio_buf_free(&data);
+}
+
+// The fast transform against y[i] = sum x[j] cos(pi/(2n) (2i + 1 + n/2)(2j + 1)).
+fn imdct_tests() {
+  var n: int32 = 64;
+  while (n <= 2048) {
+    var m: AudioVorbisMdct;
+    t_ok("mdct init {n}", audio_vorbis_mdct_init(&m, n));
+    var n2: int32 = n / 2;
+    var x: float32* = (float32*)calloc((int64)n2, 4);
+    var buf: float32* = (float32*)calloc((int64)n, 4);
+    t_seed((uint64)n);
+    for j in 0..n2 {
+      x[j] = (float32)((float64)(t_rand() % 2001) / 1000.0 - 1.0);
+      buf[j] = x[j];
+    }
+    audio_vorbis_imdct(&m, buf);
+    var maxe: float64 = 0.0;
+    var pi: float64 = 3.14159265358979323846;
+    for i in 0..n {
+      var acc: float64 = 0.0;
+      for j in 0..n2 {
+        acc = acc + (float64)x[j] * audio_cos(pi / 2.0 / (float64)n * (2.0 * (float64)i + 1.0 + (float64)n / 2.0) * (2.0 * (float64)j + 1.0));
+      }
+      var e: float64 = acc - (float64)buf[i];
+      if (e < 0.0) { e = -e; }
+      if (e > maxe) { maxe = e; }
+    }
+    t_ok("mdct {n} matches (err {maxe})", maxe < 0.0005 * audio_sqrt((float64)n));
+    free(x);
+    free(buf);
+    audio_vorbis_mdct_free(&m);
+    n = n * 2;
+  }
+}
+
+var g_runs: int64 = 0;
+
+fn mutate(src: uint8*, n: int64, dst: uint8*, cap: int64) -> int64 {
+  var m: int64 = n;
+  memcpy(dst, src, n);
+  var kind: int64 = (int64)(t_rand() % 5);
+  var times: int64 = 1 + (int64)(t_rand() % 8);
+  for t in 0..times {
+    if (m <= 0) { break; }
+    var at: int64 = (int64)(t_rand() % (uint64)m);
+    if (kind == 0) {
+      dst[at] = dst[at] ^ (uint8)(1 << (int32)(t_rand() % 8));
+    } else if (kind == 1) {
+      var v: uint64 = t_rand() % 4;
+      if (v == 0) { dst[at] = 0; } else if (v == 1) { dst[at] = 255; } else { dst[at] = (uint8)(t_rand() >> 56); }
+    } else if (kind == 2) {
+      m = at;
+      break;
+    } else if (kind == 3) {
+      var from: int64 = (int64)(t_rand() % (uint64)m);
+      var len: int64 = 1 + (int64)(t_rand() % 64);
+      if (from + len > m) { len = m - from; }
+      if (at + len > m) { len = m - at; }
+      memmove(dst + at, dst + from, len);
+    } else {
+      // the headers sit in the first few kilobytes
+      var h: int64 = (int64)(t_rand() % 4096);
+      if (h < m) { dst[h] = (uint8)(t_rand() >> 56); }
+    }
+  }
+  return m;
+}
+
+fn fix_crcs(p: uint8*, n: int64) {
+  // recompute every page CRC so the damage reaches the Vorbis layer
+  var at: int64 = 0;
+  while (at + 27 <= n) {
+    if (p[at] == 'O' && p[at + 1] == 'g' && p[at + 2] == 'g' && p[at + 3] == 'S') {
+      var nseg: int64 = (int64)p[at + 26];
+      if (at + 27 + nseg > n) { return; }
+      var body: int64 = 0;
+      for i in 0..nseg { body = body + (int64)p[at + 27 + i]; }
+      var size: int64 = 27 + nseg + body;
+      if (at + size > n) { return; }
+      p[at + 22] = 0;
+      p[at + 23] = 0;
+      p[at + 24] = 0;
+      p[at + 25] = 0;
+      var crc: uint32 = audio_crc32_ogg(0, p + at, size);
+      p[at + 22] = (uint8)(crc & 255);
+      p[at + 23] = (uint8)((crc >> 8) & 255);
+      p[at + 24] = (uint8)((crc >> 16) & 255);
+      p[at + 25] = (uint8)((crc >> 24) & 255);
+      at = at + size;
+    } else {
+      at = at + 1;
+    }
+  }
+}
+
+fn try_decode(p: uint8*, n: int64) {
+  var v: AudioVorbis;
+  if (audio_vorbis_open(&v, p, n) == AUDIO_OK) {
+    var k: int32 = 0;
+    while (k < 400 && audio_vorbis_next(&v) == AUDIO_OK) { k = k + 1; }
+    audio_vorbis_seek(&v, (int64)(t_rand() % 70000));
+    k = 0;
+    while (k < 20 && audio_vorbis_next(&v) == AUDIO_OK) { k = k + 1; }
+  }
+  audio_vorbis_close(&v);
+  g_runs = g_runs + 1;
+}
+
+fn fuzz(name: string, rounds: int64) {
+  var path: string = t_join3(DIR, name, ".ogg");
+  var data: AudioBuf;
+  var rc: int32 = audio_file_read(path, &data);
+  free(path.chars);
+  if (rc != AUDIO_OK) { return; }
+  var cap: int64 = data.len + 64;
+  var buf: uint8* = (uint8*)malloc(cap);
+  for r in 0..rounds {
+    var m: int64 = mutate(data.data, data.len, buf, cap);
+    var exact: uint8* = (uint8*)malloc(m + 1);
+    memcpy(exact, buf, m);
+    if ((r & 1) == 0) { fix_crcs(exact, m); }
+    try_decode(exact, m);
+    free(exact);
+  }
+  free(buf);
+  audio_buf_free(&data);
+}
+
+fn main() -> int32 {
+  imdct_tests();
+  compare("q4");
+  compare("q0");
+  compare("q10");
+  compare("mono22");
+  compare("6ch");
+  compare("long48");
+  compare("mono8k");
+  compare("ffenc");     // ffmpeg's own encoder: other books and settings
+  granule_tests("q4");
+  granule_tests("long48");
+  // a zeroed decoder is safe to close, and bad input fails cleanly
+  var z: AudioVorbis;
+  memset(&z, 0, sizeof(AudioVorbis));
+  audio_vorbis_close(&z);
+  var junk: uint8[64];
+  t_ok("junk fails", audio_vorbis_open(&z, &junk[0], 64) < 0);
+  audio_vorbis_close(&z);
+  t_ok("next on failed", audio_vorbis_next(&z) < 0);
+  t_seed(4242);
+  fuzz("q4", 60);
+  fuzz("mono22", 60);
+  fuzz("6ch", 40);
+  fuzz("q0", 40);
+  println("  fuzz: {g_runs} inputs");
+  return t_done("vorbis");
+}

@@ -43,6 +43,9 @@ ff $SRC $MIX -c:a libvorbis -q:a 0 $D/vorbis/q0.ogg
 ff $SRC $MIX -c:a libvorbis -q:a 10 $D/vorbis/q10.ogg
 ff $SRC $MIX -ac 1 -ar 22050 -c:a libvorbis $D/vorbis/mono22.ogg
 ff $SRC $MIX -ac 6 -c:a libvorbis $D/vorbis/6ch.ogg
+ff -f lavfi -i sine=frequency=330:sample_rate=48000:duration=8 -f lavfi -i anoisesrc=color=brown:amplitude=0.3:sample_rate=48000:duration=8:seed=3 -filter_complex "[0][1]amerge=inputs=2,volume=0.7[a]" -map "[a]" -c:a libvorbis -q:a 3 $D/vorbis/long48.ogg
+ff -f lavfi -i anoisesrc=color=pink:amplitude=0.3:sample_rate=8000:duration=3:seed=5 -ac 1 -c:a libvorbis -q:a 2 $D/vorbis/mono8k.ogg
+ff $SRC $MIX -c:a vorbis -strict -2 $D/vorbis/ffenc.ogg
 ff $SRC $MIX -ar 48000 -c:a libopus -b:a 96k $D/opus/96k.opus
 ff $SRC $MIX -ar 48000 -c:a libopus -b:a 16k -application voip $D/opus/16k_voip.opus
 ff $SRC $MIX -ar 48000 -ac 1 -c:a libopus -b:a 8k $D/opus/8k_mono.opus
