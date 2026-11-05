@@ -22,6 +22,8 @@ import "core/bitw";
 import "dsp/convert";
 import "dsp/channels";
 import "dsp/resample";
+import "mix/ring";
+import "mix/mixer";
 import "codec/ogg";
 import "codec/wav";
 import "codec/flac";

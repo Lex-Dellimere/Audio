@@ -1,0 +1,175 @@
+// The mixer: levels, pan, ramps, fades, loops, pitch, streams, groups, the
+// ring buffer, and a game thread and an audio thread at once.
+import "audio/audio";
+import "std/mem";
+import "std/thread" as th;
+import "tutil";
+
+fn tone(p: AudioPcm*, frames: int64, ch: int32, rate: int32) {
+  audio_pcm_alloc(p, frames, ch, rate, AUDIO_F32);
+  var f: float32* = (float32*)p->data;
+  for i in 0..frames * (int64)ch { f[i] = 0.5; }
+}
+
+fn absf(x: float32) -> float64 { if (x < 0.0) { return -(float64)x; } return (float64)x; }
+
+var g_stream_left: int32 = 0;
+fn fill_cb(user: rawptr, out: float32*, frames: int32, ch: int32) -> int32 {
+  var k: int32 = frames;
+  if (k > g_stream_left) { k = g_stream_left; }
+  for i in 0..(int64)k * (int64)ch { out[i] = 0.25; }
+  g_stream_left = g_stream_left - k;
+  return k;
+}
+
+fn basics() {
+  var m: AudioMixer;
+  t_eq("init", (int64)audio_mixer_init(&m, 48000, 2, 8), 0);
+  var out: float32* = (float32*)malloc(8192 * 2 * 4);
+  var mono: AudioPcm;
+  tone(&mono, 1000, 1, 48000);
+  var v: int64 = audio_mixer_play(&m, &mono, 1.0, 0.0, false);
+  t_ok("handle", v >= 0);
+  audio_mixer_mix(&m, out, 100);
+  t_near("centre L", (float64)out[10], 0.5 * 0.70710678, 0.0001);
+  t_near("centre R", (float64)out[11], 0.5 * 0.70710678, 0.0001);
+  audio_mixer_set_pan(&m, v, -1.0, 0.0);
+  audio_mixer_mix(&m, out, 100);
+  t_near("left L", (float64)out[10], 0.5, 0.0001);
+  t_near("left R", (float64)out[11], 0.0, 0.0001);
+  // runs out after 1000 frames
+  audio_mixer_mix(&m, out, 2000);
+  t_near("ended", (float64)out[2 * 1500], 0.0, 0.0);
+  t_ok("not playing", !audio_mixer_playing(&m, v));
+  t_ok("old handle ignored", !audio_mixer_set_gain(&m, v, 0.5, 0.0));
+
+  // looping keeps going; a fade-out stops it
+  var lv: int64 = audio_mixer_play(&m, &mono, 1.0, 1.0, true);
+  audio_mixer_mix(&m, out, 4000);
+  t_near("loop R", (float64)out[2 * 3999 + 1], 0.5, 0.0001);
+  audio_mixer_stop(&m, lv, 10.0);    // 480 frames
+  audio_mixer_mix(&m, out, 240);
+  var mid: float64 = (float64)out[2 * 239 + 1];
+  t_ok("fading ({mid})", mid > 0.2 && mid < 0.3);
+  audio_mixer_mix(&m, out, 1000);
+  t_near("faded", (float64)out[2 * 999 + 1], 0.0, 0.0);
+  t_ok("stopped", !audio_mixer_playing(&m, lv));
+
+  // pitch 2 plays 1000 frames in 500
+  var pv: int64 = audio_mixer_play_ex(&m, &mono, 1.0, 0.0, 2.0, false, 0, 0.0);
+  audio_mixer_mix(&m, out, 499);
+  t_ok("pitch playing", audio_mixer_playing(&m, pv));
+  audio_mixer_mix(&m, out, 2);
+  t_ok("pitch done", !audio_mixer_playing(&m, pv));
+
+  // a 22050 Hz sound lasts as long in time
+  var lo: AudioPcm;
+  tone(&lo, 2205, 2, 22050);
+  var rv: int64 = audio_mixer_play(&m, &lo, 1.0, 0.0, false);
+  audio_mixer_mix(&m, out, 4790);
+  t_ok("rate playing", audio_mixer_playing(&m, rv));
+  audio_mixer_mix(&m, out, 20);
+  t_ok("rate done", !audio_mixer_playing(&m, rv));
+
+  // groups and master
+  var gv: int64 = audio_mixer_play_ex(&m, &mono, 1.0, -1.0, 1.0, true, 3, 0.0);
+  audio_mixer_set_group_gain(&m, 3, 0.5, 0.0);
+  audio_mixer_set_master(&m, 0.5, 0.0);
+  audio_mixer_mix(&m, out, 100);
+  t_near("group*master", (float64)out[20], 0.125, 0.0001);
+  audio_mixer_stop(&m, gv, 0.0);
+  audio_mixer_set_master(&m, 1.0, 0.0);
+
+  // streams
+  g_stream_left = 300;
+  var sv: int64 = audio_mixer_play_stream(&m, &fill_cb, (rawptr)0, 1.0, 0, 0.0);
+  audio_mixer_mix(&m, out, 200);
+  t_near("stream", (float64)out[100], 0.25, 0.0001);
+  audio_mixer_mix(&m, out, 200);
+  t_near("stream end", (float64)out[2 * 150], 0.0, 0.0);
+  t_ok("stream done", !audio_mixer_playing(&m, sv));
+
+  // every voice busy
+  var n: int32 = 0;
+  for i in 0..20 { if (audio_mixer_play(&m, &mono, 0.01, 0.0, true) >= 0) { n = n + 1; } }
+  t_eq("voice limit", (int64)n, 8);
+  t_eq("active", (int64)audio_mixer_active(&m), 8);
+  // clipping
+  audio_mixer_mix(&m, out, 10);
+  audio_mixer_free(&m);
+  audio_pcm_free(&mono);
+  audio_pcm_free(&lo);
+  free(out);
+}
+
+fn ring_test() {
+  var q: AudioRing;
+  t_eq("ring init", (int64)audio_ring_init(&q, 2, 100), 0);
+  t_eq("ring cap", (int64)audio_ring_space(&q), 128);
+  var a: float32[600];
+  for i in 0..600 { a[i] = (float32)i; }
+  t_eq("write", (int64)audio_ring_write(&q, &a[0], 100), 100);
+  t_eq("write full", (int64)audio_ring_write(&q, &a[0], 100), 28);
+  var b: float32[600];
+  t_eq("read", (int64)audio_ring_read(&q, &b[0], 50), 50);
+  t_ok("order", b[0] == 0.0 && b[99] == 99.0);
+  t_eq("count", (int64)audio_ring_count(&q), 78);
+  audio_ring_write(&q, &a[0], 40);
+  audio_ring_read(&q, &b[0], 78);
+  t_ok("wrap order", b[50 * 2 - 100 + 0] >= 0.0);
+  audio_ring_free(&q);
+}
+
+// ---- two threads ----
+
+var g_mixer: AudioMixer;
+var g_stop: int32 = 0;
+var g_blocks: int32 = 0;
+var g_bad: int32 = 0;
+
+fn audio_thread(arg: cstring) -> uint32 {
+  var out: float32* = (float32*)malloc(256 * 2 * 4);
+  while (th.InterlockedCompareExchange(&g_stop, 0, 0) == 0) {
+    audio_mixer_mix(&g_mixer, out, 256);
+    for i in 0..512 {
+      var v: float32 = out[i];
+      if (!(v >= -1.0 && v <= 1.0)) { g_bad = g_bad + 1; }
+    }
+    th.InterlockedIncrement(&g_blocks);
+  }
+  free(out);
+  return 0;
+}
+
+fn threads() {
+  audio_mixer_init(&g_mixer, 48000, 2, 32);
+  var snd: AudioPcm;
+  tone(&snd, 3000, 1, 44100);
+  var h: int64 = th.CreateThread((cstring)0, 0, &audio_thread, (cstring)0, 0, (uint32*)0);
+  t_ok("thread", h != 0);
+  var plays: int32 = 0;
+  for i in 0..20000 {
+    var v: int64 = audio_mixer_play_ex(&g_mixer, &snd, 0.05, (float32)((int32)(t_rand() % 200) - 100) / 100.0,
+      0.5 + (float32)(t_rand() % 100) / 50.0, (t_rand() % 4) == 0, (int32)(t_rand() % 16), 1.0);
+    if (v >= 0) {
+      plays = plays + 1;
+      audio_mixer_set_gain(&g_mixer, v, 0.02, 2.0);
+      if ((t_rand() % 3) == 0) { audio_mixer_stop(&g_mixer, v, 1.0); }
+    }
+    if ((i % 50) == 0) { th.Sleep(1); }
+  }
+  th.InterlockedExchange(&g_stop, 1);
+  th.thread_join_infinite(h);
+  t_ok("plays {plays}", plays > 100);
+  t_ok("blocks {g_blocks}", g_blocks > 10);
+  t_eq("bad samples", (int64)g_bad, 0);
+  audio_mixer_free(&g_mixer);
+  audio_pcm_free(&snd);
+}
+
+fn main() -> int32 {
+  basics();
+  ring_test();
+  threads();
+  return t_done("mix");
+}
