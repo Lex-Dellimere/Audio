@@ -8,6 +8,30 @@ import "std/thread" as th;
 import "../core/status";
 import "types";
 
+// The device each thread serves. The thread gets its slot number, not a
+// pointer: a pointer passed through the thread start argument loses its
+// allocation record in bounds-checked (--safe) builds, while one read from
+// a global keeps it.
+const DEV_SLOTS = 32;
+var g_devs: AudioDevice*[32];
+var g_dev_used: int32[32];
+
+fn dev_claim(d: AudioDevice*) -> int32 {
+  for i in 0..DEV_SLOTS {
+    if (th.InterlockedCompareExchange(&g_dev_used[i], 1, 0) == 0) {
+      g_devs[i] = d;
+      return (int32)i;
+    }
+  }
+  return -1;
+}
+
+fn dev_release(slot: int32) {
+  if (slot < 0 || slot >= DEV_SLOTS) { return; }
+  g_devs[slot] = (AudioDevice*)0;
+  th.InterlockedExchange(&g_dev_used[slot], 0);
+}
+
 extern fn audio_CoInitializeEx(reserved: rawptr, flags: uint32) -> int32 = "CoInitializeEx";
 extern fn audio_CoUninitialize() = "CoUninitialize";
 extern fn audio_CoCreateInstance(clsid: uint8*, outer: rawptr, ctx: uint32, iid: uint8*, out: rawptr*) -> int32 = "CoCreateInstance";
@@ -176,7 +200,9 @@ fn step(d: AudioDevice*) -> bool {
 }
 
 fn dev_thread(arg: cstring) -> uint32 {
-  var d: AudioDevice* = (AudioDevice*)arg;
+  var slot: int64 = (int64)arg - 1;
+  if (slot < 0 || slot >= DEV_SLOTS) { return (uint32)0; }
+  var d: AudioDevice* = g_devs[slot];
   audio_CoInitializeEx(0, 0);
   var start: fn(rawptr) -> int32 = (fn(rawptr) -> int32)vt(d->h, 10);
   if (d->playback) {
@@ -197,12 +223,16 @@ fn dev_thread(arg: cstring) -> uint32 {
 }
 
 export fn audio_os_start(d: AudioDevice*) -> int32 {
+  var slot: int32 = dev_claim(d);
+  if (slot < 0) { return AUDIO_E_LIMIT; }
+  d->slot = slot;
   th.InterlockedExchange(&d->running, 1);
   th.InterlockedExchange(&d->alive, 1);
-  var h: int64 = th.CreateThread((cstring)0, 0, &dev_thread, (cstring)d, 0, (uint32*)0);
+  var h: int64 = th.CreateThread((cstring)0, 0, &dev_thread, (cstring)(int64)(slot + 1), 0, (uint32*)0);
   if (h == 0) {
     th.InterlockedExchange(&d->running, 0);
     th.InterlockedExchange(&d->alive, 0);
+    dev_release(slot);
     return AUDIO_E_DEVICE;
   }
   d->thread = h;
@@ -215,6 +245,7 @@ export fn audio_os_stop(d: AudioDevice*) {
     th.thread_join_infinite(d->thread);
     th.thread_close(d->thread);
     d->thread = 0;
+    dev_release(d->slot);
   }
 }
 

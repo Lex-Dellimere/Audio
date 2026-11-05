@@ -30,4 +30,5 @@ export struct AudioDevice {
   err: int32;         // set by the thread when the device fails
   name: uint8[256];   // device name, NUL-terminated ("" = default)
   started: bool;
+  slot: int32;        // the back end's thread slot
 }
