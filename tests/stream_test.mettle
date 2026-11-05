@@ -1,0 +1,93 @@
+// The stream layer: format detection, reading every test file through one
+// API, seeking, whole-file loading, and the mixer player.
+import "audio/audio";
+import "std/mem";
+import "tutil";
+
+fn one(dir: string, name: string, want: int32) {
+  var path: string = t_join3(dir, "/", name);
+  var b: AudioBuf;
+  if (audio_file_read(path, &b) != AUDIO_OK) { t_ok("read " + name, false); return; }
+  t_eq("probe " + name, (int64)audio_probe(b.data, b.len), (int64)want);
+  var s: AudioStream;
+  var rc: int32 = audio_stream_open(&s, b.data, b.len);
+  t_eq("open " + name, (int64)rc, 0);
+  if (rc != 0) { audio_buf_free(&b); return; }
+  var ch: int64 = (int64)s.info.channels;
+  var buf: float32* = (float32*)malloc(777 * ch * 4);
+  var total: int64 = 0;
+  var first: float32[8];
+  while (true) {
+    var got: int64 = audio_stream_read(&s, buf, 777);
+    if (got <= 0) { t_ok(name + " no error", got == 0); break; }
+    if (total <= 1000 && total + got > 1000) {
+      for c in 0..ch { first[c] = buf[(1000 - total) * ch + c]; }
+    }
+    total = total + got;
+  }
+  if (s.info.frames >= 0) { t_eq(name + " frames", total, s.info.frames); }
+  if (total > 1000) {
+    t_eq(name + " seek", (int64)audio_stream_seek(&s, 1000), 0);
+    var got: int64 = audio_stream_read(&s, buf, 1);
+    t_eq(name + " read after seek", got, 1);
+    var same: bool = true;
+    for c in 0..ch {
+      var d: float32 = buf[c] - first[c];
+      if (d < 0.0) { d = -d; }
+      if (d > 0.0001) { same = false; }
+    }
+    t_ok(name + " seek gives the same samples", same);
+  }
+  // audio_load agrees on the length
+  var pcm: AudioPcm;
+  t_eq(name + " load", (int64)audio_load(b.data, b.len, &pcm), 0);
+  t_eq(name + " load frames", pcm.frames, total);
+  audio_pcm_free(&pcm);
+  free(buf);
+  audio_stream_close(&s);
+  audio_buf_free(&b);
+  free(path.chars);
+}
+
+fn player() {
+  var m: AudioMixer;
+  audio_mixer_init(&m, 48000, 2, 8);
+  var pl: AudioPlayer;
+  var path: string = t_join("tests/data/flac/", "mono.flac");
+  t_eq("player open", (int64)audio_player_open(&pl, path, 48000, 2, false), 0);
+  var v: int64 = audio_mixer_play_stream(&m, &audio_player_fill, (rawptr)&pl, 1.0, 1, 0.0);
+  t_ok("player voice", v >= 0);
+  var out: float32* = (float32*)malloc(1024 * 2 * 4);
+  var blocks: int32 = 0;
+  var loud: bool = false;
+  while (audio_mixer_playing(&m, v) && blocks < 1000) {
+    audio_mixer_mix(&m, out, 1024);
+    for i in 0..2048 { if (out[i] > 0.05) { loud = true; } }
+    blocks = blocks + 1;
+  }
+  // 1.5 s at 44.1 kHz becomes 1.5 s at 48 kHz: about 71 blocks
+  t_ok("player length ({blocks})", blocks == 71);
+  t_ok("player sound", loud);
+  audio_player_close(&pl);
+  audio_mixer_free(&m);
+  free(out);
+  free(path.chars);
+}
+
+fn main() -> int32 {
+  one("tests/data/wav", "s16.wav", AUDIO_FMT_WAV);
+  one("tests/data/wav", "ima.wav", AUDIO_FMT_WAV);
+  one("tests/data/wav", "f32.wav", AUDIO_FMT_WAV);
+  one("tests/data/flac", "l5.flac", AUDIO_FMT_FLAC);
+  one("tests/data/flac", "6ch.flac", AUDIO_FMT_FLAC);
+  one("tests/data/mp3", "128k.mp3", AUDIO_FMT_MP3);
+  one("tests/data/mp3", "l2.mp2", AUDIO_FMT_MP3);
+  one("tests/data/vorbis", "q4.ogg", AUDIO_FMT_VORBIS);
+  one("tests/data/vorbis", "6ch.ogg", AUDIO_FMT_VORBIS);
+  one("tests/data/opus", "96k.opus", AUDIO_FMT_OPUS);
+  player();
+  var junk: uint8[64];
+  for i in 0..64 { junk[i] = (uint8)(t_rand() >> 56); }
+  t_eq("junk", (int64)audio_probe(&junk[0], 64), (int64)AUDIO_FMT_NONE);
+  return t_done("stream");
+}

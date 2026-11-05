@@ -2,7 +2,7 @@
 //
 //   convert IN OUT [LEVEL]
 //
-// IN may be WAV or FLAC. OUT is picked by its ending: .wav or .flac
+// IN may be any format audio reads. OUT is picked by its ending: .wav or .flac
 // (LEVEL 0-8 for FLAC, default 5).
 import "audio/audio";
 import "std/io";
@@ -27,8 +27,7 @@ fn main(argc: int32, argv: cstring*) -> int32 {
   var rc: int32 = audio_file_read(inp, &b);
   if (rc != AUDIO_OK) { println("{inp}: {audio_error_text(rc)}"); return 1; }
   var pcm: AudioPcm;
-  rc = audio_wav_decode(b.data, b.len, &pcm);
-  if (rc == AUDIO_E_FORMAT) { rc = audio_flac_decode(b.data, b.len, &pcm, true); }
+  rc = audio_load(b.data, b.len, &pcm);
   audio_buf_free(&b);
   if (rc != AUDIO_OK) { println("{inp}: {audio_error_text(rc)}"); return 1; }
   var out: AudioBuf;

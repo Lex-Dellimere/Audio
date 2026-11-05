@@ -52,6 +52,12 @@ ff $SRC $MIX -ar 48000 -ac 1 -c:a libopus -b:a 8k $D/opus/8k_mono.opus
 ff $SRC $MIX -ar 48000 -c:a libopus -b:a 256k -frame_duration 2.5 $D/opus/256k_2ms.opus
 ff $SRC $MIX -ar 48000 -c:a libopus -b:a 64k -frame_duration 60 $D/opus/64k_60ms.opus
 ff $SRC $MIX -ar 48000 -ac 6 -c:a libopus -b:a 256k $D/opus/6ch.opus
+# Opus mode switches, SILK with in-band FEC, 60 ms hybrid, 10 ms SILK
+ff -f lavfi -i "sine=f=220:r=48000:d=1" -f lavfi -i "anoisesrc=color=white:a=0.3:r=48000:d=1" -f lavfi -i "sine=f=300:r=48000:d=1" -f lavfi -i "anoisesrc=color=pink:a=0.4:r=48000:d=1" -filter_complex "[0][1][2][3]concat=n=4:v=0:a=1,pan=stereo|c0=c0|c1=c0[a]" -map "[a]" -c:a libopus -b:a 24k $D/opus/switch.opus
+VSRC="-f lavfi -i sine=f=220:r=48000:d=3 -f lavfi -i anoisesrc=color=pink:a=0.2:r=48000:d=3"
+ff $VSRC -filter_complex "[0][1]amerge=inputs=2[a]" -map "[a]" -c:a libopus -b:a 24k -application voip -packet_loss 20 -fec 1 $D/opus/silk_fec.opus
+ff $VSRC -filter_complex "[0][1]amerge=inputs=2[a]" -map "[a]" -c:a libopus -b:a 20k -application voip -frame_duration 60 $D/opus/hybrid_60ms.opus
+ff $VSRC -filter_complex "[0][1]amerge=inputs=2,pan=mono|c0=c0+c1[a]" -map "[a]" -c:a libopus -b:a 12k -application voip -cutoff 6000 -frame_duration 10 $D/opus/mb_10ms.opus
 ff $SRC $MIX -c:a libmp3lame -b:a 128k $D/mp3/128k.mp3
 ff $SRC $MIX -c:a libmp3lame -q:a 0 $D/mp3/vbr0.mp3
 ff $SRC $MIX -c:a libmp3lame -b:a 320k $D/mp3/320k.mp3
@@ -69,6 +75,10 @@ ff -f lavfi -i "aevalsrc=if(lt(mod(t\,0.25)\,0.004)\,0.9*sin(2*PI*3000*t)\,0.02*
 # comparison when they are missing), interleaved, at the file's own rate
 for f in $D/vorbis/*.ogg $D/opus/*.opus $D/mp3/*.mp3; do
   ff -i $f -f f32le -c:a pcm_f32le ${f%.*}.f32
+done
+# Opus against libopus's float decoder (*.lib.f32)
+for f in $D/opus/*.opus; do
+  ff -request_sample_fmt flt -c:a libopus -i $f -f f32le -c:a pcm_f32le ${f%.opus}.lib.f32
 done
 # Layer II against ffmpeg's float decoder (its default one is fixed point)
 for f in $D/mp3/*.mp2; do

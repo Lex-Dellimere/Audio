@@ -32,3 +32,5 @@ import "codec/flac";
 import "codec/flac_enc";
 import "codec/mp3";
 import "codec/vorbis";
+import "codec/opus";
+import "codec/stream";

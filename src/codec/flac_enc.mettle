@@ -433,7 +433,7 @@ fn fe_channel(e: FlacEnc*, x: int32*, n: int32, bps: int32, out: FlacPlan*, keep
       var o: int32 = tries[ti];
       var p: int32 = prec;
       // keep bps + precision + log2(order) within 32 bits like libFLAC
-      while (p > 5 && bps + p + ilog2((uint64)o) + 1 > 32) { p = p - 1; }
+      while (p > 5 && bps + p + ilog2((uint64)o) > 32) { p = p - 1; }
       var sh: int32 = fe_quant(&lp[(o - 1) * 32], o, p, &q[0]);
       if (sh < 0) { continue; }
       if (!fe_lpc_res(e, x, n, o, &q[0], sh, e->res)) { continue; }

@@ -1,0 +1,394 @@
+// Opus decoder: decode the test files and compare with the reference
+// decodes, sample exact seeking, packet parsing, and a fuzz loop over
+// broken files (run it under `mbuild -p safe test opus`).
+//
+// Two references are used when present: X.f32 (ffmpeg's own Opus
+// decoder, made by tools/make_testdata.sh) and X.lib.f32 (libopus through
+// ffmpeg: `ffmpeg -c:a libopus -i X.opus -f f32le X.lib.f32`). ffmpeg's
+// own decoder resamples SILK with a different filter than libopus, so
+// for SILK and hybrid files only the libopus reference is close.
+import "audio/codec/opus";
+import "audio/codec/opus_pkt";
+import "audio/core/file";
+import "audio/core/buf";
+import "audio/core/bits";
+import "audio/core/status";
+import "audio/core/amath";
+import "std/mem";
+import "std/io";
+import "std/bench";
+import "tutil";
+
+const DIR: string = "tests/data/opus/";
+var g_verbose: bool = true;
+
+// Decodes a whole file into a new float block. Returns frames or < 0.
+fn decode_all(p: uint8*, n: int64, out: float32**, chans: int32*) -> int64 {
+  var v: AudioOpus;
+  var rc: int32 = audio_opus_open(&v, p, n);
+  if (rc != AUDIO_OK) { audio_opus_close(&v); return (int64)rc; }
+  var ch: int32 = v.info.channels;
+  *chans = ch;
+  var cap: int64 = 65536;
+  var buf: float32* = (float32*)malloc(cap * (int64)ch * 4);
+  var got: int64 = 0;
+  while (audio_opus_next(&v) == AUDIO_OK) {
+    var k: int64 = (int64)v.out_frames;
+    if (got + k > cap) {
+      var nc: int64 = cap * 2;
+      while (nc < got + k) { nc = nc * 2; }
+      var nb: float32* = (float32*)malloc(nc * (int64)ch * 4);
+      memcpy(nb, buf, got * (int64)ch * 4);
+      free(buf);
+      buf = nb;
+      cap = nc;
+    }
+    memcpy(buf + got * (int64)ch, v.out, k * (int64)ch * 4);
+    got = got + k;
+  }
+  audio_opus_close(&v);
+  *out = buf;
+  return got;
+}
+
+// SNR in dB of pcm against the reference file, or -1000 when it is missing.
+fn snr_against(name: string, ext: string, pcm: float32*, frames: int64, ch: int32, maxe_out: float64*) -> float64 {
+  var rpath: string = t_join3(DIR, name, ext);
+  var ref: AudioBuf;
+  var rc: int32 = audio_file_read(rpath, &ref);
+  free(rpath.chars);
+  if (rc != AUDIO_OK) { return -1000.0; }
+  var rf: float32* = (float32*)ref.data;
+  var rframes: int64 = ref.len / 4 / (int64)ch;
+  t_eq("{name}{ext} frames", frames, rframes);
+  var m: int64 = frames;
+  if (rframes < m) { m = rframes; }
+  var maxe: float64 = 0.0;
+  var sig: float64 = 0.0;
+  var noise: float64 = 0.0;
+  for i in 0..(m * (int64)ch) {
+    var a: float64 = (float64)pcm[i];
+    var b: float64 = (float64)rf[i];
+    var e: float64 = a - b;
+    if (e < 0.0) { e = -e; }
+    if (e > maxe) { maxe = e; }
+    sig = sig + b * b;
+    noise = noise + (a - b) * (a - b);
+  }
+  audio_buf_free(&ref);
+  *maxe_out = maxe;
+  if (noise <= 0.0) { return 200.0; }
+  return 10.0 * audio_log10(sig / noise);
+}
+
+// min_ff: SNR wanted against ffmpeg's decoder; min_lib: against libopus.
+fn compare(name: string, min_ff: float64, min_lib: float64) {
+  var path: string = t_join3(DIR, name, ".opus");
+  var data: AudioBuf;
+  var rc: int32 = audio_file_read(path, &data);
+  free(path.chars);
+  t_ok("{name} read", rc == AUDIO_OK);
+  if (rc != AUDIO_OK) { return; }
+  var pcm: float32* = (float32*)0;
+  var ch: int32 = 0;
+  var t0: int64 = bench_time_us();
+  var frames: int64 = decode_all(data.data, data.len, &pcm, &ch);
+  var t1: int64 = bench_time_us();
+  t_ok("{name} decodes", frames > 0);
+  if (frames <= 0) { audio_buf_free(&data); return; }
+  var v: AudioOpus;
+  audio_opus_open(&v, data.data, data.len);
+  t_eq("{name} info.frames", v.info.frames, frames);
+  t_eq("{name} rate", (int64)v.info.rate, 48000);
+  audio_opus_close(&v);
+
+  var e1: float64 = 0.0;
+  var s1: float64 = snr_against(name, ".f32", pcm, frames, ch, &e1);
+  var e2: float64 = 0.0;
+  var s2: float64 = snr_against(name, ".lib.f32", pcm, frames, ch, &e2);
+  println("  {name}: {frames} frames, {ch} ch, {(t1 - t0) / 1000} ms");
+  if (s1 > -1000.0) {
+    println("    vs ffmpeg: snr {s1} dB, max err {e1}");
+    t_ok("{name} snr ffmpeg", s1 > min_ff);
+  }
+  if (s2 > -1000.0) {
+    println("    vs libopus: snr {s2} dB, max err {e2}");
+    t_ok("{name} snr libopus", s2 > min_lib);
+  }
+
+  // seeking: each target must give exactly the samples of the full decode
+  // once the decoder has settled (80 ms of pre-roll), so allow a tiny error
+  var targets: int64[12] = [0, 1, 777, 4096, 31234, frames / 2 + 3, frames - 100, frames - 1, 0, 0, 0, 0];
+  for ti in 8..12 { targets[ti] = (int64)(t_rand() % (uint64)frames); }
+  for ti in 0..12 {
+    var tgt: int64 = targets[ti];
+    if (tgt < 0 || tgt >= frames) { continue; }
+    var s: AudioOpus;
+    audio_opus_open(&s, data.data, data.len);
+    t_eq("{name} seek rc", (int64)audio_opus_seek(&s, tgt), 0);
+    var at: int64 = tgt;
+    var worst: float64 = 0.0;
+    var want: int64 = 3000;
+    if (frames - tgt < want) { want = frames - tgt; }
+    var seen: int64 = 0;
+    var first_ok: bool = false;
+    var sig: float64 = 0.0;
+    var nse: float64 = 0.0;
+    while (seen < want && audio_opus_next(&s) == AUDIO_OK) {
+      for i in 0..(int64)s.out_frames {
+        if (seen < want) {
+          for c in 0..ch {
+            var x: float32 = s.out[i * (int64)ch + (int64)c];
+            var y: float32 = pcm[(at + i) * (int64)ch + (int64)c];
+            var d: float64 = (float64)x - (float64)y;
+            if (d < 0.0) { d = -d; }
+            if (d > worst) { worst = d; }
+            sig = sig + (float64)y * (float64)y;
+            nse = nse + d * d;
+          }
+          seen = seen + 1;
+        }
+      }
+      at = at + (int64)s.out_frames;
+      first_ok = true;
+    }
+    t_eq("{name} seek {tgt} frames", seen, want);
+    // after 80 ms of pre-roll the decoder state has nearly converged
+    var ssnr: float64 = 200.0;
+    if (nse > 0.0 && sig > 0.0) { ssnr = 10.0 * audio_log10(sig / nse); }
+    if (sig == 0.0 && nse > 0.0) { ssnr = 0.0; }
+    if (g_verbose && ssnr < 200.0) { println("    seek {tgt}: max diff {worst}, snr {ssnr} dB against the full decode"); }
+    t_ok("{name} seek {tgt} close ({worst}, {ssnr} dB)", first_ok && (worst < 0.01 || ssnr > 30.0));
+    audio_opus_close(&s);
+  }
+  var se: AudioOpus;
+  audio_opus_open(&se, data.data, data.len);
+  audio_opus_seek(&se, frames);
+  t_eq("{name} seek end", (int64)audio_opus_next(&se), (int64)AUDIO_END);
+  audio_opus_close(&se);
+  free(pcm);
+  audio_buf_free(&data);
+}
+
+fn parse_tests() {
+  var f: AudioOpusFrames;
+  // code 0: one frame
+  var a: uint8[4] = [0xFC, 1, 2, 3];
+  t_eq("code0", (int64)audio_opus_parse(&a[0], 4, false, &f), 1);
+  t_eq("code0 size", (int64)f.size[0], 3);
+  // code 1: two equal frames
+  var b: uint8[5] = [0xFD, 1, 2, 3, 4];
+  t_eq("code1", (int64)audio_opus_parse(&b[0], 5, false, &f), 2);
+  t_eq("code1 size", (int64)f.size[1], 2);
+  t_ok("code1 odd", audio_opus_parse(&b[0], 4, false, &f) < 0);
+  // code 2: sizes 1 and 2
+  var c: uint8[5] = [0xFE, 1, 9, 8, 7];
+  t_eq("code2", (int64)audio_opus_parse(&c[0], 5, false, &f), 2);
+  t_eq("code2 size0", (int64)f.size[0], 1);
+  t_eq("code2 size1", (int64)f.size[1], 2);
+  // code 3: 3 CBR frames of 2 bytes with 1 byte of padding
+  var d: uint8[10] = [0xFF, 0x43, 1, 5, 5, 6, 6, 7, 7, 0];
+  t_eq("code3", (int64)audio_opus_parse(&d[0], 10, false, &f), 3);
+  t_eq("code3 size", (int64)f.size[2], 2);
+  // too many frames for 120 ms
+  var e: uint8[3] = [0xFF, 0x31, 0];
+  t_ok("code3 too long", audio_opus_parse(&e[0], 3, false, &f) < 0);
+  t_eq("toc 20ms celt", (int64)audio_opus_toc_frame_size(0xF8), 960);
+  t_eq("toc 60ms silk", (int64)audio_opus_toc_frame_size(0x18), 2880);
+  t_eq("toc 2.5ms", (int64)audio_opus_toc_frame_size(0xE0), 120);
+}
+
+var g_runs: int64 = 0;
+
+fn mutate(src: uint8*, n: int64, dst: uint8*, cap: int64) -> int64 {
+  var m: int64 = n;
+  memcpy(dst, src, n);
+  var kind: int64 = (int64)(t_rand() % 6);
+  var times: int64 = 1 + (int64)(t_rand() % 8);
+  for t in 0..times {
+    if (m <= 0) { break; }
+    var at: int64 = (int64)(t_rand() % (uint64)m);
+    if (kind == 0) {
+      dst[at] = dst[at] ^ (uint8)(1 << (int32)(t_rand() % 8));
+    } else if (kind == 1) {
+      var v: uint64 = t_rand() % 4;
+      if (v == 0) { dst[at] = 0; } else if (v == 1) { dst[at] = 255; } else { dst[at] = (uint8)(t_rand() >> 56); }
+    } else if (kind == 2) {
+      m = at;
+      break;
+    } else if (kind == 3) {
+      var from: int64 = (int64)(t_rand() % (uint64)m);
+      var len: int64 = 1 + (int64)(t_rand() % 64);
+      if (from + len > m) { len = m - from; }
+      if (at + len > m) { len = m - at; }
+      memmove(dst + at, dst + from, len);
+    } else if (kind == 4) {
+      // scramble a run of packet bytes
+      var len2: int64 = 1 + (int64)(t_rand() % 32);
+      for k in 0..len2 {
+        if (at + k < m) { dst[at + k] = (uint8)(t_rand() >> 56); }
+      }
+    } else {
+      // the headers sit in the first bytes
+      var h: int64 = (int64)(t_rand() % 160);
+      if (h < m) { dst[h] = (uint8)(t_rand() >> 56); }
+    }
+  }
+  return m;
+}
+
+fn fix_crcs(p: uint8*, n: int64) {
+  // recompute every page CRC so the damage reaches the Opus layer
+  var at: int64 = 0;
+  while (at + 27 <= n) {
+    if (p[at] == 'O' && p[at + 1] == 'g' && p[at + 2] == 'g' && p[at + 3] == 'S') {
+      var nseg: int64 = (int64)p[at + 26];
+      if (at + 27 + nseg > n) { return; }
+      var body: int64 = 0;
+      for i in 0..nseg { body = body + (int64)p[at + 27 + i]; }
+      var size: int64 = 27 + nseg + body;
+      if (at + size > n) { return; }
+      p[at + 22] = 0;
+      p[at + 23] = 0;
+      p[at + 24] = 0;
+      p[at + 25] = 0;
+      var crc: uint32 = audio_crc32_ogg(0, p + at, size);
+      p[at + 22] = (uint8)(crc & 255);
+      p[at + 23] = (uint8)((crc >> 8) & 255);
+      p[at + 24] = (uint8)((crc >> 16) & 255);
+      p[at + 25] = (uint8)((crc >> 24) & 255);
+      at = at + size;
+    } else {
+      at = at + 1;
+    }
+  }
+}
+
+// Moves every audio page granule by k and fixes the CRCs.
+fn shift_granules(p: uint8*, n: int64, k: int64) {
+  var at: int64 = 0;
+  while (at + 27 <= n) {
+    if (p[at] == 'O' && p[at + 1] == 'g' && p[at + 2] == 'g' && p[at + 3] == 'S') {
+      var nseg: int64 = (int64)p[at + 26];
+      var body: int64 = 0;
+      for i in 0..nseg { body = body + (int64)p[at + 27 + i]; }
+      var g: int64 = 0;
+      for i in 0..8 { g = g | ((int64)p[at + 6 + i] << (8 * (int32)i)); }
+      if (g > 0) {
+        g = g + k;
+        for i in 0..8 { p[at + 6 + i] = (uint8)((g >> (8 * (int32)i)) & 255); }
+      }
+      at = at + 27 + nseg + body;
+    } else {
+      at = at + 1;
+    }
+  }
+  fix_crcs(p, n);
+}
+
+// A stream that starts at a later granule (cut from a live stream) gives
+// the same samples, and seeks the same.
+fn granule_tests(name: string) {
+  var path: string = t_join3(DIR, name, ".opus");
+  var data: AudioBuf;
+  var rc: int32 = audio_file_read(path, &data);
+  free(path.chars);
+  if (rc != AUDIO_OK) { return; }
+  var full: float32* = (float32*)0;
+  var ch: int32 = 0;
+  var frames: int64 = decode_all(data.data, data.len, &full, &ch);
+  var copy: uint8* = (uint8*)malloc(data.len);
+  memcpy(copy, data.data, data.len);
+  shift_granules(copy, data.len, 50000);
+  var pcm: float32* = (float32*)0;
+  var c2: int32 = 0;
+  var got: int64 = decode_all(copy, data.len, &pcm, &c2);
+  t_eq("{name} shifted frames", got, frames);
+  var bad: int64 = 0;
+  if (got == frames) {
+    for i in 0..(got * (int64)ch) {
+      if (pcm[i] != full[i]) { bad = bad + 1; }
+    }
+  }
+  t_eq("{name} shifted same", bad, 0);
+  var v: AudioOpus;
+  audio_opus_open(&v, copy, data.len);
+  t_eq("{name} shifted info", v.info.frames, frames);
+  var tgt: int64 = 1234;
+  audio_opus_seek(&v, tgt);
+  var ok: bool = audio_opus_next(&v) == AUDIO_OK;
+  t_ok("{name} shifted seek", ok && v.out_frames > 0 && v.out[0] == pcm[tgt * (int64)ch]);
+  audio_opus_close(&v);
+  free(pcm);
+  free(copy);
+  free(full);
+  audio_buf_free(&data);
+}
+
+fn try_decode(p: uint8*, n: int64) {
+  var v: AudioOpus;
+  if (audio_opus_open(&v, p, n) == AUDIO_OK) {
+    var k: int32 = 0;
+    while (k < 400 && audio_opus_next(&v) == AUDIO_OK) { k = k + 1; }
+    audio_opus_seek(&v, (int64)(t_rand() % 80000));
+    k = 0;
+    while (k < 20 && audio_opus_next(&v) == AUDIO_OK) { k = k + 1; }
+  }
+  audio_opus_close(&v);
+  g_runs = g_runs + 1;
+}
+
+fn fuzz(name: string, rounds: int64) {
+  var path: string = t_join3(DIR, name, ".opus");
+  var data: AudioBuf;
+  var rc: int32 = audio_file_read(path, &data);
+  free(path.chars);
+  if (rc != AUDIO_OK) { return; }
+  var cap: int64 = data.len + 64;
+  var buf: uint8* = (uint8*)malloc(cap);
+  for r in 0..rounds {
+    var m: int64 = mutate(data.data, data.len, buf, cap);
+    var exact: uint8* = (uint8*)malloc(m + 1);
+    memcpy(exact, buf, m);
+    if ((r & 3) != 3) { fix_crcs(exact, m); }
+    try_decode(exact, m);
+    free(exact);
+  }
+  free(buf);
+  audio_buf_free(&data);
+}
+
+fn main() -> int32 {
+  parse_tests();
+  // CELT
+  compare("96k", 70.0, 120.0);
+  compare("256k_2ms", 70.0, 120.0);
+  compare("64k_60ms", 65.0, 120.0);
+  compare("6ch", 70.0, 120.0);
+  // SILK (bit exact against libopus) and hybrid
+  compare("8k_mono", 10.0, 150.0);
+  compare("16k_voip", 10.0, 120.0);
+  compare("mb_10ms", 10.0, 150.0);       // SILK 12 kHz, 10 ms frames
+  compare("silk_fec", 10.0, 120.0);      // stereo SILK and hybrid with redundant (LBRR) frames
+  compare("hybrid_60ms", 10.0, 120.0);   // stereo hybrid, 3 frames per packet
+  compare("switch", 10.0, 120.0);        // hybrid -> SILK -> CELT, bandwidth changes
+  granule_tests("96k");
+  granule_tests("16k_voip");
+  // a zeroed decoder is safe to close, and bad input fails cleanly
+  var z: AudioOpus;
+  memset(&z, 0, sizeof(AudioOpus));
+  audio_opus_close(&z);
+  var junk: uint8[64];
+  t_ok("junk fails", audio_opus_open(&z, &junk[0], 64) < 0);
+  audio_opus_close(&z);
+  t_ok("next on failed", audio_opus_next(&z) < 0);
+  t_seed(4242);
+  fuzz("96k", 60);
+  fuzz("256k_2ms", 30);
+  fuzz("64k_60ms", 40);
+  fuzz("6ch", 40);
+  fuzz("8k_mono", 60);
+  fuzz("16k_voip", 60);
+  println("  fuzz: {g_runs} inputs");
+  return t_done("opus");
+}

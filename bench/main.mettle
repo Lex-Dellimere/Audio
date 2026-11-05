@@ -5,7 +5,6 @@
 //
 // Prints milliseconds and how many times faster than real time.
 import "audio/audio";
-import "audio/codec/stream";
 import "std/io";
 import "std/bench";
 import "std/conv";

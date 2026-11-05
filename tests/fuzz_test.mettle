@@ -5,7 +5,6 @@
 // `mbuild -p safe test fuzz` so every memory access is bounds checked.
 // `mbuild fuzz N` runs N rounds per file that way (the test runs 20).
 import "audio/audio";
-import "audio/codec/stream";
 import "std/mem";
 import "std/conv";
 import "std/io";
