@@ -1,16 +1,5 @@
-// FLAC decoder (RFC 9639).
-//
-// Reads native FLAC streams: all block sizes, 1 to 8 channels, 4 to 32
-// bits per sample (a side channel of 32-bit audio needs 33 bits, which is
-// not read), fixed and LPC subframes up to order 32, both Rice codings and
-// escaped partitions. Every frame header is checked with its CRC-8 and every
-// frame with its CRC-16; a bad frame is skipped and the decoder finds the
-// next one. Seeking is sample exact, with the seek table when the file has
-// one and a byte-position search when it does not.
-//
-// The fast paths follow dr_flac and libFLAC: Rice codes read straight from
-// a 64-bit bit cache, and the predictor loops written out for each fixed
-// order.
+// FLAC decoder (RFC 9639): 1 to 8 channels, 4 to 32 bits (a 32-bit side channel needs 33 bits and is not read).
+// A frame with a bad CRC-8 or CRC-16 is skipped and the decoder finds the next one.
 
 import "std/mem";
 import "../core/status";
@@ -36,10 +25,10 @@ export struct AudioFlac {
   max_frame: int64;
   p: uint8*;
   n: int64;
-  first: int64;         // offset of the first frame
-  pos: int64;           // offset of the next frame
+  first: int64;
+  pos: int64;
   ch: int32*[8];        // per-channel samples of the last frame
-  cap: int32;           // samples each ch buffer holds
+  cap: int32;
   skip: int32;          // samples to drop from the next frame (after a seek)
   seek: AudioFlacSeekPoint*;
   nseek: int32;
@@ -48,13 +37,13 @@ export struct AudioFlac {
 
 struct FlacHdr {
   off: int64;
-  size: int32;          // header bytes
+  size: int32;
   block: int32;
   rate: int32;
   chans: int32;
   assign: int32;        // 0-7 independent, 8 left/side, 9 side/right, 10 mid/side
   bps: int32;
-  sample: int64;        // first sample number
+  sample: int64;
 }
 
 const FLAC_RATES: int32[12] = [0, 88200, 176400, 192000, 8000, 16000, 22050, 24000, 32000, 44100, 48000, 96000];
@@ -110,7 +99,6 @@ fn flac_hdr(d: AudioFlac*, off: int64, h: FlacHdr*) -> bool {
   if (sc != 0) { bps = FLAC_BPS[sc]; }
   var chans: int32 = ac + 1;
   if (ac >= 8) { chans = 2; }
-  // a frame must match the stream
   if (chans != d->info.channels || bps != d->info.bits) { return false; }
   if (block > d->cap) { return false; }
   h->off = off;
@@ -196,7 +184,6 @@ fn flac_rice(b: AudioBits*, r: int32*, n: int32, k: int32) {
   b->cnt = cnt;
 }
 
-// Reads the residual of a subframe into r[order .. block].
 fn flac_residual(b: AudioBits*, r: int32*, block: int32, order: int32) -> bool {
   var coding: int32 = (int32)audio_bits_get(b, 2);
   if (coding > 1) { return false; }
@@ -259,7 +246,6 @@ fn flac_lpc(s: int32*, block: int32, order: int32, c: int32*, shift: int32) {
   }
 }
 
-// Decodes one subframe of `bps` bits into s.
 fn flac_subframe(b: AudioBits*, s: int32*, block: int32, bps0: int32) -> bool {
   if (audio_bits_get(b, 1) != 0) { return false; }
   var t: int32 = (int32)audio_bits_get(b, 6);
@@ -334,7 +320,6 @@ fn flac_frame(d: AudioFlac*, h: FlacHdr*) -> bool {
   return true;
 }
 
-/// Reads the headers of a FLAC stream in memory.
 export fn audio_flac_open(d: AudioFlac*, p: uint8*, n: int64) -> int32 {
   memset(d, 0, sizeof(AudioFlac));
   if (!g_lz8_ready) { flac_lz8_init(); }
@@ -419,7 +404,6 @@ export fn audio_flac_open(d: AudioFlac*, p: uint8*, n: int64) -> int32 {
   return AUDIO_OK;
 }
 
-/// Decodes the next frame.
 export fn audio_flac_next(d: AudioFlac*) -> int32 {
   d->out_frames = 0;
   while (true) {
@@ -472,7 +456,6 @@ export fn audio_flac_next(d: AudioFlac*) -> int32 {
 export fn audio_flac_seek(d: AudioFlac*, frame: int64) -> int32 {
   if (frame < 0) { return AUDIO_E_ARG; }
   d->skip = 0;
-  // the nearest known frame at or before the target
   var lo: int64 = d->first;
   for i in 0..d->nseek {
     if (d->seek[i].sample <= frame && d->first + d->seek[i].off < d->n) {
@@ -480,7 +463,6 @@ export fn audio_flac_seek(d: AudioFlac*, frame: int64) -> int32 {
       if (flac_hdr(d, d->first + d->seek[i].off, &h) && h.sample <= frame) { lo = h.off; }
     }
   }
-  // narrow by byte position
   var hi: int64 = d->n;
   var span: int64 = d->max_frame * 2;
   if (span < 16384) { span = 16384; }
@@ -493,7 +475,6 @@ export fn audio_flac_seek(d: AudioFlac*, frame: int64) -> int32 {
     if (at < 0 || at >= hi) { hi = mid; continue; }
     if (h.sample <= frame) { lo = at; } else { hi = mid; }
   }
-  // walk frame by frame to the one holding the target
   d->pos = lo;
   while (true) {
     var h: FlacHdr;

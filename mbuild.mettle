@@ -1,8 +1,4 @@
-// mbuild.mettle: the project file for audio. `mbuild help` lists its commands.
-//
-// Layout: src/audio.mettle is the facade; modules sit in src/core, src/codec,
-// src/dsp, src/mix and src/dev. Tests are tests/<name>_test.mettle, run with
-// `mbuild test` and `mbuild test -r`.
+// Project file for audio; `mbuild help` lists its commands.
 import "mbuild/api";
 
 fn project() {

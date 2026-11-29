@@ -3,12 +3,12 @@
 
 export const AUDIO_OK: int32 = 0;
 export const AUDIO_END: int32 = 1;              // no more data (not an error)
-export const AUDIO_E_ARG: int32 = -1;           // a bad argument
+export const AUDIO_E_ARG: int32 = -1;
 export const AUDIO_E_DATA: int32 = -2;          // the input is not valid data of this format
 export const AUDIO_E_TRUNC: int32 = -3;         // the input ended early
 export const AUDIO_E_CHECK: int32 = -4;         // a checksum in the data does not match
 export const AUDIO_E_LIMIT: int32 = -5;         // larger than the limits allow
-export const AUDIO_E_MEM: int32 = -6;           // out of memory
+export const AUDIO_E_MEM: int32 = -6;
 export const AUDIO_E_UNSUPPORTED: int32 = -7;   // valid data that uses a feature audio lacks
 export const AUDIO_E_IO: int32 = -8;            // a file could not be opened, read or written
 export const AUDIO_E_FORMAT: int32 = -9;        // the data is not in any format audio knows

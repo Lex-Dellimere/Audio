@@ -1,5 +1,4 @@
-// Resampling against exact sine waves, alias rejection, streaming in odd
-// pieces, and channel mixing.
+// Resampling against exact sine waves, alias rejection, streaming in odd pieces, channel mixing.
 import "audio/audio";
 import "std/mem";
 
@@ -27,7 +26,6 @@ fn error_db(p: AudioPcm*, hz: float64) -> float64 {
   }
   if (se <= 0.0) { return 200.0; }
   var r: float64 = ss / se;
-  // 10 log10(r)
   var db: float64 = 0.0;
   while (r >= 10.0) { r = r / 10.0; db = db + 10.0; }
   while (r < 1.0) { r = r * 10.0; db = db - 10.0; }

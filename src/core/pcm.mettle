@@ -1,22 +1,13 @@
-// AudioPcm: a block of sound held in memory, interleaved (for stereo:
-// L R L R ...). Decoders fill one; encoders, the mixer and the devices
-// read one.
-//
-//   var pcm: AudioPcm;
-//   audio_load_file("music.flac", &pcm, 0);
-//   ... pcm.frames frames of pcm.channels samples at pcm.rate Hz ...
-//   audio_pcm_free(&pcm);
+// AudioPcm: interleaved samples in memory (stereo is L R L R ...), and the sample format codes.
 
 import "std/mem";
 import "status";
 
-// Sample formats. Signed integers are full scale for their size, so
-// AUDIO_S32 from a 24-bit file holds value << 8. `bits` says how many of
-// the top bits carry data.
+// Sample formats. Signed integers are full scale for their size, so a 24-bit file in AUDIO_S32 holds value << 8.
 export const AUDIO_U8: int32 = 1;     // unsigned 8-bit, 128 is silence
-export const AUDIO_S16: int32 = 2;    // signed 16-bit
+export const AUDIO_S16: int32 = 2;
 export const AUDIO_S24: int32 = 3;    // signed 24-bit packed in 3 bytes
-export const AUDIO_S32: int32 = 4;    // signed 32-bit
+export const AUDIO_S32: int32 = 4;
 export const AUDIO_F32: int32 = 5;    // float, -1.0 to 1.0
 export const AUDIO_F64: int32 = 6;    // double, -1.0 to 1.0
 
@@ -27,8 +18,8 @@ export struct AudioPcm {
   data: uint8*;     // frames * channels samples, interleaved
   frames: int64;
   channels: int32;
-  rate: int32;      // frames per second
-  fmt: int32;       // AUDIO_U8 .. AUDIO_F64
+  rate: int32;
+  fmt: int32;
   bits: int32;      // bits of real data per sample (16 for a 16-bit file)
   mask: uint32;     // speaker layout, WAVE_FORMAT_EXTENSIBLE bits; 0 = default
 }
@@ -47,7 +38,6 @@ export fn audio_fmt_size(fmt: int32) -> int32 {
   return 0;
 }
 
-/// Bytes in one frame of the block.
 export fn audio_pcm_frame_size(p: AudioPcm*) -> int64 {
   return (int64)audio_fmt_size(p->fmt) * (int64)p->channels;
 }
@@ -87,7 +77,7 @@ export struct AudioInfo {
   channels: int32;
   rate: int32;
   frames: int64;    // total frames, or -1 when the stream does not say
-  fmt: int32;       // the stream's own sample format (AUDIO_S16, AUDIO_F32 ...)
+  fmt: int32;
   bits: int32;      // bits per sample in the stream; 0 for lossy formats
   mask: uint32;     // speaker layout bits, 0 = default for the channel count
 }

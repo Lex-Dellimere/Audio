@@ -1,22 +1,5 @@
-// Resampling: change the sample rate of float samples.
-//
-// A polyphase windowed-sinc resampler after the one in speexdsp (BSD):
-// the same quality levels 0-10 (filter length, pass band and Kaiser
-// window), the rate ratio reduced to whole numbers, and the filter
-// stretched and narrowed when going down in rate so nothing aliases. When
-// the reduced output rate is small enough each output phase gets its own
-// exact filter row (44100 -> 48000 is 147/160); otherwise an oversampled
-// filter is read with cubic interpolation between its points.
-//
-//   var r: AudioResampler;
-//   audio_resampler_init(&r, 2, 44100, 48000, 5);
-//   var used: int64 = 0;
-//   var made: int64 = audio_resample(&r, in, in_frames, &used, out, out_cap);
-//   audio_resampler_free(&r);
-//
-// The output trails the input by about half a filter length; use
-// audio_resampler_latency, or audio_pcm_resample for a whole sound with
-// the delay removed.
+// Polyphase windowed-sinc resampler after speexdsp (BSD): quality 0-10, exact filter rows for small ratios (44100 to 48000 is 147/160), cubic interpolation otherwise.
+// The output trails the input by about half a filter length; see audio_resampler_latency and audio_pcm_resample.
 
 import "std/mem";
 import "../core/amath";
@@ -172,7 +155,6 @@ export fn audio_resample(r: AudioResampler*, src: float32*, in_frames: int64, us
   var made: int64 = 0;
   var took: int64 = 0;
   while (true) {
-    // take input while there is room
     var room: int64 = (int64)(r->cap - r->have);
     var k: int64 = in_frames - took;
     if (k > room) { k = room; }
@@ -185,7 +167,6 @@ export fn audio_resample(r: AudioResampler*, src: float32*, in_frames: int64, us
       r->have = r->have + (int32)k;
       took = took + k;
     }
-    // make output while a whole window is held
     var before: int64 = made;
     while (made < out_cap && r->last + n <= r->have) {
       if (r->direct) {
@@ -223,7 +204,6 @@ export fn audio_resample(r: AudioResampler*, src: float32*, in_frames: int64, us
       r->frac = r->frac + r->adv_frac;
       if (r->frac >= r->den) { r->frac = r->frac - r->den; r->last = r->last + 1; }
     }
-    // drop what no window needs any more
     var drop: int32 = r->last;
     if (drop > r->have) { drop = r->have; }
     if (drop > 0) {
@@ -272,7 +252,6 @@ export fn audio_pcm_resample(src: AudioPcm*, rate: int32, quality: int32, dst: A
       at = at + used;
       if (used == 0) { break; }
     }
-    // push silence through for the tail
     var zeros: float32* = (float32*)calloc((int64)r.filt * ch + 1, 4);
     var guard: int32 = 0;
     while (zeros != 0 && made < total && guard < 64) {

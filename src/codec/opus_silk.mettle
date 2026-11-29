@@ -1,15 +1,5 @@
-// The SILK layer of Opus (RFC 6716 section 4.2): a linear-prediction
-// speech decoder working at 8, 12 or 16 kHz, followed by the resampler
-// to 48 kHz. A port of the fixed-point decoder of libopus (BSD,
-// Copyright (c) 2006-2011 Skype Limited): dec_API.c, decode_frame.c,
-// decode_indices.c, decode_pulses.c, shell_coder.c, code_signs.c,
-// decode_parameters.c, gain_quant.c, NLSF_decode.c, NLSF_stabilize.c,
-// NLSF2A.c, LPC_fit.c, LPC_inv_pred_gain.c, decode_pitch.c,
-// decode_core.c, stereo_*.c and resampler*.c. It is integer arithmetic
-// throughout, so it gives the same samples as the reference.
-//
-// Not ported: the packet loss concealment and comfort noise of the
-// reference (silk/PLC.c, silk/CNG.c). A lost frame here is silence.
+// SILK layer of Opus (RFC 6716 section 4.2): linear-prediction speech at 8, 12 or 16 kHz and the resampler to 48 kHz; an integer port of libopus (BSD, Copyright (c) 2006-2011 Skype Limited).
+// Packet loss concealment and comfort noise are not ported: a lost frame is silence.
 
 import "../core/status";
 import "opus_rc";
@@ -98,7 +88,6 @@ export struct AudioOpusSilk {
   internal_rate: int32;
   internal_channels: int32;
   payload_ms: int32;
-  // scratch
   pulses: int16[336];
   tmp1: int16[644];       // 2 x (320 + 2)
   tmp2: int16[960];
@@ -108,8 +97,6 @@ export struct AudioOpusSilk {
   slpc_buf: int32[96];
   rsbuf: int16[328];
 }
-
-// ---- fixed-point helpers (SigProc_FIX.h, macros.h) ----
 
 @inline fn smulwb(a: int32, b: int32) -> int32 { return (int32)(((int64)a * (int64)(int16)b) >> 16); }
 @inline fn smlawb(a: int32, b: int32, c: int32) -> int32 { return a + (int32)(((int64)b * (int64)(int16)c) >> 16); }
@@ -209,8 +196,6 @@ fn log2lin(in_log: int32) -> int32 {
   }
   return out;
 }
-
-// ---- resampler (resampler.c, resampler_private_IIR_FIR.c, up2_HQ.c) ----
 
 fn rate_id(r: int32) -> int32 {
   var a: int32 = r >> 12;
@@ -345,8 +330,6 @@ fn rs_run(sd: AudioOpusSilk*, s: AudioOpusSilkRs*, out: int16*, inp: int16*, in_
   for i in 0..s->input_delay { s->delay[i] = inp[in_len - s->input_delay + i]; }
 }
 
-// ---- decoder state ----
-
 fn chan(s: AudioOpusSilk*, n: int32) -> AudioOpusSilkCh* {
   if (n == 0) { return &s->c0; }
   return &s->c1;
@@ -429,8 +412,6 @@ fn set_fs(c: AudioOpusSilkCh*, fs_khz: int32, fs_api: int32) -> int32 {
   }
   return ret;
 }
-
-// ---- side information (decode_indices.c) ----
 
 fn nlsf_unpack(c: AudioOpusSilkCh*, ec_ix: int32*, pred: int32*, cb1: int32) {
   var order: int32 = c->lpc_order;
@@ -553,8 +534,6 @@ fn decode_indices(c: AudioOpusSilkCh*, dec: AudioOpusRc*, frame_index: int32, de
   c->seed = audio_opus_rc_icdf(dec, &AUDIO_OPUS_SILK_UNIFORM4_ICDF[0], 8);
 }
 
-// ---- excitation (decode_pulses.c, shell_coder.c, code_signs.c) ----
-
 fn shell_table(which: int32, i: int32) -> uint8* {
   if (which == 0) { return &AUDIO_OPUS_SILK_SHELL_0[i]; }
   if (which == 1) { return &AUDIO_OPUS_SILK_SHELL_1[i]; }
@@ -632,7 +611,6 @@ fn decode_pulses(dec: AudioOpusRc*, pulses: int16*, signal_type: int32, quant_of
       sum_pulses[i] = sum_pulses[i] | (nls << 5);
     }
   }
-  // signs
   var icdf: uint8[2];
   icdf[1] = 0;
   var base: int32 = 7 * (quant_offset_type + (signal_type << 1));
@@ -651,8 +629,6 @@ fn decode_pulses(dec: AudioOpusRc*, pulses: int16*, signal_type: int32, quant_of
     }
   }
 }
-
-// ---- parameters (decode_parameters.c, gain_quant.c, NLSF_*.c) ----
 
 fn gains_dequant(gains: int32*, ind: int32*, prev_ind: int32*, conditional: bool, nb_subfr: int32) {
   for k in 0..nb_subfr {
@@ -978,8 +954,6 @@ fn decode_parameters(c: AudioOpusSilkCh*, ctrl: SilkCtrl*, cond: int32) {
   }
 }
 
-// ---- synthesis (decode_core.c) ----
-
 fn lpc_analysis_filter(out: int16*, inp: int16*, b: int16*, len: int32, d: int32) {
   var ix: int32 = d;
   while (ix < len) {
@@ -1122,8 +1096,6 @@ fn decode_frame(sd: AudioOpusSilk*, c: AudioOpusSilkCh*, dec: AudioOpusRc*, out:
   return AUDIO_OK;
 }
 
-// ---- stereo (stereo_decode_pred.c, stereo_MS_to_LR.c) ----
-
 fn stereo_decode_pred(dec: AudioOpusRc*, pred: int32*) {
   var ix: int32[6];
   var n: int32 = audio_opus_rc_icdf(dec, &AUDIO_OPUS_SILK_STEREO_JOINT_ICDF[0], 8);
@@ -1180,8 +1152,6 @@ fn ms_to_lr(s: AudioOpusSilk*, x1: int16*, x2: int16*, pred: int32*, fs_khz: int
     x2[n + 1] = (int16)sat16(b);
   }
 }
-
-// ---- one SILK frame (dec_API.c) ----
 
 /// Decodes the next 10 or 20 ms SILK frame of the packet into `out`
 /// (48 kHz, s->api_channels interleaved). `first` is true for the first

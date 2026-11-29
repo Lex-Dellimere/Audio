@@ -1,7 +1,4 @@
-// Fixed tables of the CELT layer of Opus (RFC 6716 section 4.3), for the
-// one mode Opus uses: 48 kHz, 960-sample frames, 120-sample overlap.
-// Values are those of the reference decoder (libopus, BSD): modes.c,
-// static_modes_float.h, quant_bands.c, rate.c, celt.c and bands.c.
+// Fixed tables of the CELT layer (RFC 6716 section 4.3) for 48 kHz, 960-sample frames and 120-sample overlap, from libopus (BSD).
 
 // band edges in units of 2.5 ms MDCT bins (eband5ms)
 export const AUDIO_OPUS_EBANDS: int16[22] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 34, 40, 48, 60, 78, 100];

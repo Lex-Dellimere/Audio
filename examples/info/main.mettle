@@ -1,6 +1,4 @@
-// info: prints what is in sound files.
-//
-//   info FILE...
+// info FILE...: print what is in sound files.
 import "audio/audio";
 import "std/io";
 import "std/conv";

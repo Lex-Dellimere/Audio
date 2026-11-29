@@ -1,23 +1,6 @@
-// AudioStream: one way to read every format audio decodes.
-//
-//   var s: AudioStream;
-//   audio_stream_open_file(&s, "music.ogg");
-//   var got: int64 = audio_stream_read(&s, buf, 1024);   // float frames
-//   audio_stream_seek(&s, 44100 * 10);
-//   audio_stream_close(&s);
-//
-// The format is found from the data (not the file name): WAV (RIFF, RF64),
-// FLAC, Ogg Vorbis, Ogg Opus and MP3 (MPEG audio, with or without tags).
-//
-// For whole sounds, audio_load and audio_load_file give an AudioPcm: in
-// the file's own integer format for WAV and FLAC (lossless), in float for
-// the others.
-//
-// Each decoder follows the same contract: open(d, data, size) reads the
-// headers into d.info; next(d) decodes one block into d.out (float) or
-// d.outi (full-scale int32) with d.out_frames frames, or returns AUDIO_END;
-// seek(d, frame) makes the next block start at that frame, exactly;
-// close(d) frees it.
+// AudioStream: one way to read every format audio decodes (WAV, FLAC, Ogg Vorbis, Ogg Opus, MP3), found from the data, not the file name.
+// Decoder contract: open(d, data, size) reads headers into d.info; next(d) decodes a block into d.out (float) or d.outi (int32), d.out_frames frames, or AUDIO_END;
+// seek(d, frame) is exact; close(d) frees.
 
 import "std/mem";
 import "../core/status";
@@ -47,10 +30,10 @@ export struct AudioStream {
   kind: int32;          // AUDIO_FMT_*
   dec: rawptr;          // the decoder
   own: AudioBuf;        // the file bytes, when the stream read the file
-  pos: int64;           // frames handed out
+  pos: int64;
   blk: float32*;        // the current block, as float
-  blk_n: int32;         // frames in blk
-  blk_at: int32;        // frames of blk already handed out
+  blk_n: int32;
+  blk_at: int32;
   blk_cap: int64;       // floats blk holds
 }
 
@@ -275,8 +258,6 @@ export fn audio_stream_seek(s: AudioStream*, frame: int64) -> int32 {
 /// Frames read so far (or the frame last sought to).
 export fn audio_stream_tell(s: AudioStream*) -> int64 { return s->pos; }
 
-// ---- whole sounds ----
-
 /// Decodes a whole sound. WAV and FLAC keep their own sample format; the
 /// lossy formats give AUDIO_F32.
 export fn audio_load(p: uint8*, n: int64, pcm: AudioPcm*) -> int32 {
@@ -349,12 +330,7 @@ export fn audio_load_for_mixer(path: string, rate: int32, channels: int32, pcm: 
   return rc;
 }
 
-// ---- playing a stream through the mixer ----
-
-// AudioPlayer: a stream turned into the mixer's rate and channels, for
-// audio_mixer_play_stream. Decoding happens on the audio thread, a block
-// at a time, which suits the formats here (a block costs well under a
-// millisecond).
+// AudioPlayer: a stream turned into the mixer's rate and channels, for audio_mixer_play_stream; decoding happens on the audio thread, a block at a time.
 export struct AudioPlayer {
   s: AudioStream;
   rs: AudioResampler;
@@ -368,7 +344,7 @@ export struct AudioPlayer {
   mixed: float32*;      // after the channel matrix
   cap: int64;
   looping: bool;
-  eof: bool;            // the stream has no more frames
+  eof: bool;
   done: bool;
   in_total: int64;      // frames read from the stream
   out_total: int64;     // frames handed to the mixer

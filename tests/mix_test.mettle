@@ -1,5 +1,4 @@
-// The mixer: levels, pan, ramps, fades, loops, pitch, streams, groups, the
-// ring buffer, and a game thread and an audio thread at once.
+// The mixer: levels, pan, ramps, fades, loops, pitch, streams, groups, the ring buffer, and game and audio threads at once.
 import "audio/audio";
 import "std/mem";
 import "std/thread" as th;
@@ -37,13 +36,11 @@ fn basics() {
   audio_mixer_mix(&m, out, 100);
   t_near("left L", (float64)out[10], 0.5, 0.0001);
   t_near("left R", (float64)out[11], 0.0, 0.0001);
-  // runs out after 1000 frames
   audio_mixer_mix(&m, out, 2000);
   t_near("ended", (float64)out[2 * 1500], 0.0, 0.0);
   t_ok("not playing", !audio_mixer_playing(&m, v));
   t_ok("old handle ignored", !audio_mixer_set_gain(&m, v, 0.5, 0.0));
 
-  // looping keeps going; a fade-out stops it
   var lv: int64 = audio_mixer_play(&m, &mono, 1.0, 1.0, true);
   audio_mixer_mix(&m, out, 4000);
   t_near("loop R", (float64)out[2 * 3999 + 1], 0.5, 0.0001);
@@ -71,7 +68,6 @@ fn basics() {
   audio_mixer_mix(&m, out, 20);
   t_ok("rate done", !audio_mixer_playing(&m, rv));
 
-  // groups and master
   var gv: int64 = audio_mixer_play_ex(&m, &mono, 1.0, -1.0, 1.0, true, 3, 0.0);
   audio_mixer_set_group_gain(&m, 3, 0.5, 0.0);
   audio_mixer_set_master(&m, 0.5, 0.0);
@@ -80,7 +76,6 @@ fn basics() {
   audio_mixer_stop(&m, gv, 0.0);
   audio_mixer_set_master(&m, 1.0, 0.0);
 
-  // streams
   g_stream_left = 300;
   var sv: int64 = audio_mixer_play_stream(&m, &fill_cb, (rawptr)0, 1.0, 0, 0.0);
   audio_mixer_mix(&m, out, 200);
@@ -89,12 +84,10 @@ fn basics() {
   t_near("stream end", (float64)out[2 * 150], 0.0, 0.0);
   t_ok("stream done", !audio_mixer_playing(&m, sv));
 
-  // every voice busy
   var n: int32 = 0;
   for i in 0..20 { if (audio_mixer_play(&m, &mono, 0.01, 0.0, true) >= 0) { n = n + 1; } }
   t_eq("voice limit", (int64)n, 8);
   t_eq("active", (int64)audio_mixer_active(&m), 8);
-  // clipping
   audio_mixer_mix(&m, out, 10);
   audio_mixer_free(&m);
   audio_pcm_free(&mono);
@@ -119,8 +112,6 @@ fn ring_test() {
   t_ok("wrap order", b[50 * 2 - 100 + 0] >= 0.0);
   audio_ring_free(&q);
 }
-
-// ---- two threads ----
 
 var g_mixer: AudioMixer;
 var g_stop: int32 = 0;

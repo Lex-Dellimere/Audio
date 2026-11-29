@@ -9,17 +9,17 @@ export struct AudioDevice {
   playback: bool;     // false: capture
   rate: int32;
   ch: int32;
-  period: int32;      // frames per callback
+  period: int32;
   // called on the device thread: playback fills buf; capture reads it
   cb: fn(rawptr, float32*, int32, int32) -> void;
   user: rawptr;
   backend: int32;     // AUDIO_DEV_*
-  h: rawptr;          // back end handles
+  h: rawptr;
   h2: rawptr;
   h3: rawptr;
   h4: rawptr;
   ev: int64;          // Windows event
-  bufframes: int32;   // back end buffer size
+  bufframes: int32;
   buf: float32*;      // period * ch floats
   sbuf: int16*;       // for back ends that want 16-bit
   use_s16: bool;
@@ -28,7 +28,7 @@ export struct AudioDevice {
   running: int32;     // 1 while the thread should run
   alive: int32;       // 1 while the thread runs
   err: int32;         // set by the thread when the device fails
-  name: uint8[256];   // device name, NUL-terminated ("" = default)
+  name: uint8[256];
   started: bool;
   slot: int32;        // the back end's thread slot
 }

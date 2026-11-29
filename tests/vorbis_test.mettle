@@ -1,6 +1,4 @@
-// Vorbis decoder: decode the test files and compare with ffmpeg's decode,
-// sample exact seeking, the fast inverse MDCT against the direct formula,
-// and a fuzz loop over broken files (run it under `mbuild -p safe test vorbis`).
+// Vorbis decoder: test files against ffmpeg's decode, sample exact seeking, the fast inverse MDCT against the direct formula, and a fuzz loop (run it under `mbuild -p safe test vorbis`).
 import "audio/codec/vorbis";
 import "audio/codec/vorbis_imdct";
 import "audio/core/file";
@@ -57,7 +55,6 @@ fn compare(name: string) {
   var t1: int64 = bench_time_us();
   t_ok("{name} decodes", frames > 0);
   if (frames <= 0) { audio_buf_free(&data); return; }
-  // info.frames agrees with the decode
   var v: AudioVorbis;
   audio_vorbis_open(&v, data.data, data.len);
   t_eq("{name} info.frames", v.info.frames, frames);
@@ -95,7 +92,6 @@ fn compare(name: string) {
     println("  {name}: {frames} frames (no reference)");
   }
 
-  // seeking: each target must give exactly the samples of the full decode
   var targets: int64[12] = [0, 1, 777, 4096, 31234, frames / 2 + 3, frames - 100, frames - 1, 0, 0, 0, 0];
   for ti in 8..12 { targets[ti] = (int64)(t_rand() % (uint64)frames); }
   for ti in 0..12 {
@@ -126,7 +122,6 @@ fn compare(name: string) {
     t_eq("{name} seek {tgt} same", bad, 0);
     audio_vorbis_close(&s);
   }
-  // seeking to the end gives nothing
   var se: AudioVorbis;
   audio_vorbis_open(&se, data.data, data.len);
   audio_vorbis_seek(&se, frames);
@@ -186,7 +181,6 @@ fn granule_tests(name: string) {
       if (pcm[i] != full[i + drop * (int64)ch]) { bad = bad + 1; }
     }
     t_eq("{name} shift {k} same", bad, 0);
-    // and seeking in the shifted stream
     var v: AudioVorbis;
     audio_vorbis_open(&v, copy, data.len);
     t_eq("{name} shift {k} info", v.info.frames, frames - drop);
@@ -341,7 +335,6 @@ fn main() -> int32 {
   compare("ffenc");     // ffmpeg's own encoder: other books and settings
   granule_tests("q4");
   granule_tests("long48");
-  // a zeroed decoder is safe to close, and bad input fails cleanly
   var z: AudioVorbis;
   memset(&z, 0, sizeof(AudioVorbis));
   audio_vorbis_close(&z);

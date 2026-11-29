@@ -1,7 +1,4 @@
-// Sound devices, with silence only: ALSA's "null" device (which throws
-// samples away, or gives zeros when recording) and a silent stream on the
-// default device. A machine without the sound libraries or a server skips
-// those parts.
+// Devices with silence only: ALSA's null device and a silent stream on the default device; parts without a sound server are skipped.
 import "audio/audio";
 import "std/thread" as th;
 import "tutil";
@@ -43,7 +40,6 @@ fn main() -> int32 {
   run("alsa null play 5.1", true, "null", 6);
   run("alsa null record", false, "null", 1);
   run("default play (silent)", true, "", 2);
-  // bad arguments
   var d: AudioDevice;
   t_eq("bad rate", (int64)audio_device_open(&d, true, "", 10, 2, 256, &silence, (rawptr)0), (int64)AUDIO_E_ARG);
   return t_done("device");

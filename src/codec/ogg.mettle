@@ -1,12 +1,5 @@
-// Ogg: the page and packet layer under Vorbis, Opus and Ogg FLAC
-// (RFC 3533). Pages are checked with their CRC; a bad page is skipped and
-// the reader finds the next "OggS". Only the first logical stream is read.
-//
-//   var o: AudioOgg;
-//   audio_ogg_init(&o, data, size);
-//   var pk: AudioOggPacket;
-//   while (audio_ogg_packet(&o, &pk) == AUDIO_OK) { ... pk.data[0 .. pk.len] ... }
-//   audio_ogg_free(&o);
+// Ogg: the page and packet layer (RFC 3533) under Vorbis, Opus and Ogg FLAC.
+// A page with a bad CRC is skipped and the reader finds the next "OggS". Only the first logical stream is read.
 
 import "std/mem";
 import "../core/status";
@@ -108,7 +101,6 @@ export fn audio_ogg_find_page(o: AudioOgg*, off: int64, pg: AudioOggPage*) -> in
   return AUDIO_END;
 }
 
-// Takes the next page of our stream into o->pg.
 fn next_page(o: AudioOgg*) -> int32 {
   while (true) {
     if (o->done) { return AUDIO_END; }
@@ -153,7 +145,6 @@ export fn audio_ogg_packet(o: AudioOgg*, out: AudioOggPacket*) -> int32 {
       continue;
     }
     var lace: uint8* = o->p + o->pg.off + 27;
-    // gather segments up to the end of a packet or of the page
     var start: int64 = o->dpos;
     var len: int64 = 0;
     var ended: bool = false;

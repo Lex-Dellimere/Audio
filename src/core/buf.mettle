@@ -1,17 +1,12 @@
 // AudioBuf: a growable byte buffer that encoders write into.
-//
-//   var out: AudioBuf;                 // zeroed: empty, no limit
-//   audio_wav_encode(&pcm, &out);
-//   ... out.data[0 .. out.len] ...
-//   audio_buf_free(&out);
 
 import "std/mem";
 import "status";
 
 export struct AudioBuf {
   data: uint8*;
-  len: int64;     // bytes in use
-  cap: int64;     // bytes allocated
+  len: int64;
+  cap: int64;
   limit: int64;   // most bytes len may reach; 0 means no limit
 }
 
@@ -23,7 +18,6 @@ export fn audio_buf_free(b: AudioBuf*) {
   b->cap = 0;
 }
 
-/// Makes room for at least `extra` more bytes.
 export fn audio_buf_reserve(b: AudioBuf*, extra: int64) -> int32 {
   if (extra < 0) { return AUDIO_E_ARG; }
   var need: int64 = b->len + extra;
@@ -44,7 +38,6 @@ export fn audio_buf_reserve(b: AudioBuf*, extra: int64) -> int32 {
   return AUDIO_OK;
 }
 
-/// Appends n bytes.
 export fn audio_buf_append(b: AudioBuf*, p: uint8*, n: int64) -> int32 {
   if (n <= 0) { return AUDIO_OK; }
   var rc: int32 = audio_buf_reserve(b, n);
@@ -54,7 +47,6 @@ export fn audio_buf_append(b: AudioBuf*, p: uint8*, n: int64) -> int32 {
   return AUDIO_OK;
 }
 
-/// Appends one byte.
 export fn audio_buf_push(b: AudioBuf*, v: int64) -> int32 {
   if (b->len >= b->cap) {
     var rc: int32 = audio_buf_reserve(b, 1);
@@ -95,7 +87,6 @@ export fn audio_buf_u32be(b: AudioBuf*, v: int64) -> int32 {
   return audio_buf_u16be(b, v);
 }
 
-/// Appends the bytes of a string.
 export fn audio_buf_str(b: AudioBuf*, s: string) -> int32 {
   var rc: int32 = AUDIO_OK;
   for i in 0..(int64)s.length { rc = audio_buf_push(b, (int64)(uint8)s[i]); }

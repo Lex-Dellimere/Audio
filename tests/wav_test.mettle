@@ -1,5 +1,4 @@
-// WAV: every sample format against the 16-bit file, the G.711 and ADPCM
-// codings bit exact against ffmpeg, and write/read round trips.
+// WAV: every sample format against the 16-bit file, G.711 and ADPCM bit exact against ffmpeg, write/read round trips.
 import "audio/audio";
 import "std/mem";
 import "tutil";

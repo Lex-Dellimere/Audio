@@ -1,5 +1,4 @@
-// FLAC: decode every test file and check its MD5, check streaming and
-// sample-exact seeking against a full decode.
+// FLAC: every test file's MD5, streaming and seeking against a full decode, encoder round trips.
 import "audio/audio";
 import "std/mem";
 import "tutil";
@@ -14,7 +13,6 @@ fn one(name: string) {
   t_eq(name + " open", (int64)audio_flac_open(&d, b.data, b.len), 0);
   t_eq(name + " frames", pcm.frames, d.info.frames);
   t_eq(name + " bad frames", d.bad_frames, 0);
-  // seeking: blocks after a seek match the full decode
   var ch: int64 = (int64)d.info.channels;
   var full: int32* = (int32*)malloc(pcm.frames * ch * 4 + 4);
   audio_convert_samples(pcm.data, pcm.fmt, (uint8*)full, AUDIO_S32, pcm.frames * ch);
@@ -65,7 +63,6 @@ fn encode_tests() {
     audio_pcm_free(&back);
     audio_buf_free(&out);
   }
-  // other depths and channel counts, random and constant data
   var fmts: int32[4] = [AUDIO_U8, AUDIO_S16, AUDIO_S24, AUDIO_S32];
   var bitsv: int32[4] = [8, 12, 20, 32];
   for k in 0..4 {
@@ -78,7 +75,6 @@ fn encode_tests() {
       var full: int32* = (int32*)malloc(ns * 4);
       var acc: int64 = 0;
       for i in 0..ns {
-        // a smooth wave plus noise, kept to p.bits bits
         acc = acc + (int64)(t_rand() % 2001) - 1000;
         var v: int64 = (acc * 3000) % ((int64)1 << 30);
         if (i > ns / 2 && i < ns / 2 + 300) { v = 12345 << 8; }

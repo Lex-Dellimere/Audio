@@ -1,9 +1,4 @@
-// bench: time decoding (any format) and resampling.
-//
-//   bench FILE...     decode each file, best of five runs
-//   bench             the files `mbuild bench` makes in .mbuild/bench
-//
-// Prints milliseconds and how many times faster than real time.
+// bench [FILE...]: decode each file (best of five runs) and time resampling; with no file, the files `mbuild bench` makes. Prints milliseconds and the speedup over real time.
 import "audio/audio";
 import "std/io";
 import "std/bench";

@@ -1,10 +1,5 @@
-// Sample format conversion.
-//
-// Integers move through a full-scale 32-bit form: 16-bit v is v << 16,
-// 24-bit v is v << 8, 8-bit v is (v - 128) << 24. Going to fewer bits
-// rounds to nearest and clips. Integer to float divides by 2^(bits-1);
-// float to integer multiplies by 2^(bits-1) - 1, rounds and clips. These
-// are the rules miniaudio and dr_libs use, so files round-trip the same.
+// Sample format conversion through a full-scale int32 (16-bit v is v << 16, 24-bit v << 8, 8-bit (v - 128) << 24).
+// Narrowing rounds and clips; integer to float divides by 2^(bits-1), float to integer multiplies by 2^(bits-1) - 1.
 
 import "std/mem";
 import "../core/status";
@@ -94,7 +89,6 @@ export fn audio_convert_samples(src: uint8*, sfmt: int32, dst: uint8*, dfmt: int
     }
     return;
   }
-  // integer targets through full-scale int32
   for i in 0..n {
     var v: int32 = 0;
     if (sfmt == AUDIO_F32 || sfmt == AUDIO_F64) {
@@ -131,12 +125,10 @@ export fn audio_convert_samples(src: uint8*, sfmt: int32, dst: uint8*, dfmt: int
   }
 }
 
-/// Converts full-scale int32 samples to a format.
 export fn audio_convert_from_i32(src: int32*, dst: uint8*, dfmt: int32, n: int64) {
   audio_convert_samples((uint8*)src, AUDIO_S32, dst, dfmt, n);
 }
 
-/// Converts float samples to a format.
 export fn audio_convert_from_f32(src: float32*, dst: uint8*, dfmt: int32, n: int64) {
   audio_convert_samples((uint8*)src, AUDIO_F32, dst, dfmt, n);
 }

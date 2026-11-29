@@ -1,22 +1,7 @@
-// MPEG audio frames: Layer III of MPEG-1 (ISO/IEC 11172-3), MPEG-2 LSF
-// (ISO/IEC 13818-3) and MPEG-2.5, plus Layers I and II.
-//
-// This is the frame layer. It turns one frame (header included) into
-// float samples; codec/mp3 finds the frames, reads the tags, trims and
-// seeks. The structure and the float paths are a port of minimp3 by
-// lieff (public domain, CC0): its packed Huffman tables and decoder,
-// requantization with the 4/3 power table, reorder, alias reduction, the
-// IMDCT-36/12 built on 9 and 3 point DCTs, and the polyphase synthesis
-// with its fast 32 point DCT-II.
-//
-//   var d: AudioMp3Dec*  (zeroed, from calloc)
-//   var n: int32 = audio_mp3_dec_frame(d, frame, size, pcm);   // 0 = no sound
-//
-// Samples come out interleaved (L R for stereo), float, -1.0 to 1.0.
+// MPEG audio frames: Layer III of MPEG-1 and MPEG-2 LSF (ISO/IEC 11172-3, 13818-3), MPEG-2.5, Layers I and II; a port of minimp3 (public domain, CC0).
+// Turns one frame into interleaved float samples (L R for stereo), -1.0 to 1.0; codec/mp3 finds frames, reads tags, trims and seeks.
 
 import "std/mem";
-
-// ---- limits ----
 
 export const AUDIO_MP3_MAX_SAMPLES: int32 = 2304;      // 1152 frames of 2 channels
 export const AUDIO_MP3_MAX_FREE_FRAME: int32 = 2304;   // biggest free-format frame
@@ -65,7 +50,6 @@ export struct AudioMp3Dec {
   scf: float32[40];
   syn: float32[2112];           // (18 + 15) x 64
   ist_pos: uint8[78];           // 2 channels x 39
-  // Layers I and II
   l12_scf: float32[192];
   l12_total: int32;
   l12_stereo: int32;
@@ -77,8 +61,6 @@ export struct AudioMp3Dec {
 export fn audio_mp3_dec_reset(d: AudioMp3Dec*) {
   memset(d, 0, sizeof(AudioMp3Dec));
 }
-
-// ---- headers ----
 
 const MP3_HALFRATE: uint8[90] = [
   0, 4, 8, 12, 16, 20, 24, 28, 32, 40, 48, 56, 64, 72, 80,
@@ -188,7 +170,7 @@ export fn audio_mp3_hdr_side_bytes(h: uint8*) -> int32 {
   return s;
 }
 
-// ---- bit reader (minimp3's: reads past the limit give 0) ----
+// Bit reader from minimp3: reads past the limit give 0.
 
 @inline fn mp3_bs_init(bs: AudioMp3Bs*, p: uint8*, bytes: int32) {
   bs->buf = p;
@@ -215,8 +197,6 @@ fn mp3_bits(bs: AudioMp3Bs*, n: int32) -> uint32 {
   }
   return cache | (next >> (0 - shl));
 }
-
-// ---- constants ----
 
 const MP3_C_HALF: float32 = 0.5;
 const MP3_C_ONE: float32 = 1.0;
@@ -292,7 +272,6 @@ const MP3_SEC: float32[24] = [
   0.56694406, 1.48416460, 0.53104258, 0.64682180, 1.16943991, 0.55310392, 0.78815460, 0.97256821,
   0.58293498, 1.06067765, 0.83934963, 0.62250412, 1.72244716, 0.74453628, 0.67480832, 5.10114861
 ];
-// Layers I and II
 const MP3_DEQ_L12: float32[54] = [
   3.17891448e-07, 2.52310599e-07, 2.00259066e-07, 1.36239194e-07, 1.08133115e-07, 8.58253131e-08,
   6.35782911e-08, 5.04621198e-08, 4.00518125e-08, 3.07636867e-08, 2.44171545e-08, 1.93799092e-08,
@@ -322,9 +301,7 @@ const MP3_ALLOC: uint8[30] = [
   44, 4, 2, 44, 3, 10
 ];
 
-// Tables below were taken from minimp3 (public domain): the packed
-// Huffman trees (pairs of 4-bit values with code lengths), the scale
-// factor band widths per sample rate, x^(4/3), and the synthesis window.
+// Tables below are from minimp3 (public domain): packed Huffman trees, scale factor band widths, x^(4/3) and the synthesis window.
 const MP3_HUFF: int16[2164] = [
   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
   0, 0, 0, 0, 0, 0, 0, 0, 785, 785, 785, 785, 784, 784, 784, 784, 513, 513, 513, 513, 513, 513, 513, 513,
@@ -487,8 +464,6 @@ const MP3_WIN: float32[240] = [
   -5.0, 6.0, -97.0, 111.0, 163.0, -127.0, -1498.0, 1634.0, 185.0, 288.0, -9585.0, 9838.0, -8540.0, 11455.0, -62684.0, 65290.0,
 ];
 
-// ---- Layers I and II ----
-
 fn mp3_l12_alloc(h: uint8*, d: AudioMp3Dec*) -> int32 {
   var mode: int32 = ((int32)h[3] >> 6) & 3;
   var stereo_bands: int32 = 32;
@@ -621,8 +596,6 @@ fn mp3_l12_apply_scf(d: AudioMp3Dec*, igr: int32, dst0: float32*) {
     s = s + 6;
   }
 }
-
-// ---- Layer III side info and scale factors ----
 
 fn mp3_read_side_info(bs: AudioMp3Bs*, gr0: AudioMp3Gr*, h: uint8*) -> int32 {
   var scfsi: uint32 = 0;
@@ -827,8 +800,6 @@ fn mp3_decode_scalefactors(h: uint8*, ist_pos: uint8*, bs: AudioMp3Bs*, gr: Audi
   return MP3_POW43[16 + ((x + sign) >> 6)] * (MP3_C_ONE + frac * (MP3_C_4_3 + frac * MP3_C_2_9)) * mult;
 }
 
-// ---- Layer III Huffman decoding and requantization ----
-
 fn mp3_huffman(dst0: float32*, bs: AudioMp3Bs*, gr: AudioMp3Gr*, scf0: float32*, limit: int32) {
   var dst: float32* = dst0;
   var scf: float32* = scf0;
@@ -902,7 +873,6 @@ fn mp3_huffman(dst0: float32*, bs: AudioMp3Bs*, gr: AudioMp3Gr*, scf0: float32*,
     }
   }
 
-  // count1: quadruples of -1, 0, 1
   np = 1 - big_val_cnt;
   var t33: bool = gr->count1_table != 0;
   while (true) {
@@ -962,8 +932,6 @@ fn mp3_huffman(dst0: float32*, bs: AudioMp3Bs*, gr: AudioMp3Gr*, scf0: float32*,
   }
   bs->pos = limit;
 }
-
-// ---- stereo ----
 
 fn mp3_midside(left: float32*, n: int32) {
   var right: float32* = left + 576;
@@ -1059,8 +1027,6 @@ fn mp3_intensity_stereo(left: float32*, ist_pos: uint8*, gr: AudioMp3Gr*, h: uin
   }
   mp3_stereo_process(left, ist_pos, gr->sfbtab, h, &max_band[0], (gr + 1)->scalefac_compress & 1);
 }
-
-// ---- reorder, alias reduction, IMDCT ----
 
 fn mp3_reorder(grbuf: float32*, scratch: float32*, sfb0: uint8*) {
   var sfb: uint8* = sfb0;
@@ -1241,8 +1207,6 @@ fn mp3_imdct_gr(grbuf0: float32*, overlap0: float32*, block_type: int32, n_long:
   }
 }
 
-// ---- bit reservoir ----
-
 fn mp3_save_reservoir(d: AudioMp3Dec*) {
   var pos: int32 = (d->bs.pos + 7) / 8;
   var remains: int32 = d->bs.limit / 8 - pos;
@@ -1302,8 +1266,6 @@ fn mp3_l3_decode(d: AudioMp3Dec*, gr_info: AudioMp3Gr*, nch: int32) {
     mp3_change_sign(g);
   }
 }
-
-// ---- polyphase synthesis ----
 
 fn mp3_dct2(grbuf: float32*, n: int32) {
   var t: float32[32];
@@ -1494,13 +1456,8 @@ fn mp3_synth_granule(d: AudioMp3Dec*, nbands: int32, nch: int32, pcm: float32*) 
   }
 }
 
-// ---- frames ----
-
-/// Decodes one frame: `frame` holds `size` bytes starting with the
-/// header. Writes samples-per-frame x channels interleaved floats to pcm
-/// (room for AUDIO_MP3_MAX_SAMPLES) and returns the samples per channel,
-/// or 0 when the frame gives no sound (bad data, or its bit reservoir is
-/// missing after a seek). On 0, pcm may hold partial output.
+/// Decodes one frame (`frame`, `size` bytes starting with the header) into pcm: samples per frame x channels floats, room for AUDIO_MP3_MAX_SAMPLES.
+/// Returns samples per channel, or 0 when the frame gives no sound (bad data, or its bit reservoir is missing after a seek); pcm may then hold partial output.
 export fn audio_mp3_dec_frame(d: AudioMp3Dec*, frame: uint8*, size: int32, pcm0: float32*) -> int32 {
   if (size < 4 || !audio_mp3_hdr_valid(frame)) { return 0; }
   for i in 0..4 { d->header[i] = frame[i]; }
@@ -1540,7 +1497,6 @@ export fn audio_mp3_dec_frame(d: AudioMp3Dec*, frame: uint8*, size: int32, pcm0:
     return audio_mp3_hdr_samples(h);
   }
 
-  // Layers I and II
   mp3_l12_read_scale_info(h, &bsf, d);
   memset(&d->grbuf[0], 0, 1152 * 4);
   var i: int32 = 0;

@@ -1,24 +1,5 @@
 // AudioMixer: plays many sounds at once into one float output, for games.
-//
-//   var m: AudioMixer;
-//   audio_mixer_init(&m, 48000, 2, 64);
-//   var v: int64 = audio_mixer_play(&m, &shot, 1.0, 0.0, false);   // game thread
-//   audio_mixer_set_pitch(&m, v, 1.2);
-//   ...
-//   audio_mixer_mix(&m, out, frames);                               // audio thread
-//
-// The game thread and the audio thread never wait on each other: calls
-// from the game go through a lock-free queue of commands that the audio
-// thread applies at the start of each mix, and voices that finish come back
-// through a second queue. Gain, pan and fades are ramped per sample, so
-// changes never click. Sounds are AudioPcm blocks in AUDIO_F32 with 1 or 2
-// channels at any rate (pitch and rate are handled by linear interpolation;
-// convert other channel counts with audio_pcm_channels). Music and other
-// long sounds play from a fill function (see audio_stream_fill), which the
-// audio thread calls for samples at the mixer's rate.
-//
-// Handles are int64 numbers that stay unique: a handle of a voice that has
-// ended does nothing.
+// Calls from the game thread go through a lock-free queue to the audio thread, so neither waits on the other.
 
 import "std/mem";
 import "std/thread" as th;
@@ -156,8 +137,6 @@ export fn audio_mixer_free(m: AudioMixer*) {
   m->tmp = (float32*)0;
 }
 
-// ---- game thread ----
-
 // Takes back the slots of voices that ended.
 fn mx_reap(m: AudioMixer*) {
   var w: int32 = mx_load(&m->dw);
@@ -210,7 +189,7 @@ fn mx_new(m: AudioMixer*) -> int32 {
 
 /// Plays a sound (AUDIO_F32, 1 or 2 channels; it must stay alive while it
 /// plays). gain 1.0 is as recorded; pan -1 left .. 1 right. Returns a
-/// handle, or -1 when every voice is busy.
+/// handle (a handle of an ended voice does nothing), or -1 when every voice is busy.
 export fn audio_mixer_play(m: AudioMixer*, pcm: AudioPcm*, gain: float32, pan: float32, looping: bool) -> int64 {
   return audio_mixer_play_ex(m, pcm, gain, pan, 1.0, looping, 0, 0.0);
 }
@@ -285,14 +264,12 @@ export fn audio_mixer_set_gain(m: AudioMixer*, v: int64, gain: float32, ms: floa
 export fn audio_mixer_set_pan(m: AudioMixer*, v: int64, pan: float32, ms: float32) -> bool { return mx_simple(m, v, OP_PAN, pan, ms); }
 /// Sets the pitch: 2.0 is an octave up and twice as fast.
 export fn audio_mixer_set_pitch(m: AudioMixer*, v: int64, pitch: float32) -> bool { return mx_simple(m, v, OP_PITCH, pitch, 0.0); }
-/// Turns looping on or off.
 export fn audio_mixer_set_loop(m: AudioMixer*, v: int64, looping: bool) -> bool {
   var a: float32 = 0.0;
   if (looping) { a = 1.0; }
   return mx_simple(m, v, OP_LOOP, a, 0.0);
 }
 
-/// Moves a voice to a frame of its sound.
 export fn audio_mixer_seek(m: AudioMixer*, v: int64, frame: int64) -> bool {
   var s: int32 = mx_slot(m, v);
   if (s < 0) { return false; }
@@ -336,15 +313,12 @@ export fn audio_mixer_playing(m: AudioMixer*, v: int64) -> bool {
   return mx_slot(m, v) >= 0;
 }
 
-/// Voices in use.
 export fn audio_mixer_active(m: AudioMixer*) -> int32 {
   mx_reap(m);
   var k: int32 = 0;
   for s in 0..m->nvoice { if (m->busy[s]) { k = k + 1; } }
   return k;
 }
-
-// ---- audio thread ----
 
 fn mx_finish(m: AudioMixer*, s: int32) {
   var v: MixVoice* = &m->voices[s];
@@ -437,7 +411,6 @@ fn mx_voice(m: AudioMixer*, s: int32, acc: float32*, n: int32) {
   var v: MixVoice* = &m->voices[s];
   var och: int32 = m->ch;
   var g0: float32 = v->gain.v;
-  // the ramp over this block
   var g1: float32 = g0;
   var ended_ramp: bool = false;
   if (v->gain.left > 0) {
@@ -472,7 +445,6 @@ fn mx_voice(m: AudioMixer*, s: int32, acc: float32*, n: int32) {
   var gr: float32 = ra;
   var frames_done: int32 = n;
   if (v->fill != 0) {
-    // stream: pull samples at the mixer's rate and layout
     var got: int32 = v->fill(v->user, m->tmp, n, och);
     if (got < 0) { got = 0; }
     if (got > n) { got = n; }
@@ -543,7 +515,6 @@ fn mx_voice(m: AudioMixer*, s: int32, acc: float32*, n: int32) {
 /// Fills out with `frames` interleaved float frames. Call from the audio
 /// thread (the device callback) only.
 export fn audio_mixer_mix(m: AudioMixer*, out: float32*, frames: int32) {
-  // apply what the game sent
   var w: int32 = mx_load(&m->cw);
   while (m->cr != w) {
     mx_apply(m, &m->cmds[m->cr & (MX_QUEUE - 1)]);
@@ -571,7 +542,6 @@ export fn audio_mixer_mix(m: AudioMixer*, out: float32*, frames: int32) {
         if (r->left == 0) { r->v = r->target; }
       }
     }
-    // master gain (ramped per sample) and the output limit
     var mg: float32 = m->master.v;
     var md: float32 = 0.0;
     if (m->master.left > 0) {

@@ -1,9 +1,5 @@
-// Fuzzing: every decoder gets broken versions of the real test files
-// (flipped bits, overwritten bytes, cut short, runs copied about, bytes put
-// in) through the stream layer and the whole-file loaders, and must return
-// an error or sound, never crash or loop for ever. Run it under
-// `mbuild -p safe test fuzz` so every memory access is bounds checked.
-// `mbuild fuzz N` runs N rounds per file that way (the test runs 20).
+// Fuzzing: broken copies of the test files go through the stream layer and the loaders and must give an error or sound, never crash or loop.
+// Run with `mbuild -p safe test fuzz` for bounds checks; `mbuild fuzz N` runs N rounds per file (the test runs 20).
 import "audio/audio";
 import "std/mem";
 import "std/conv";
@@ -42,7 +38,6 @@ fn mutate(src: uint8*, n: int64, dst: uint8*, cap: int64) -> int64 {
       for k in 0..len { dst[at + k] = (uint8)(t_rand() >> 56); }
       m = m + len;
     } else {
-      // headers sit near the start
       var h: int64 = (int64)(t_rand() % 96);
       if (h < m) { dst[h] = (uint8)(t_rand() >> 56); }
     }
@@ -117,7 +112,6 @@ fn main(argc: int32, argv: cstring*) -> int32 {
     "tests/data/vorbis/q4.ogg", "tests/data/vorbis/mono22.ogg", "tests/data/opus/96k.opus", "tests/data/opus/16k_voip.opus",
     "tests/data/opus/6ch.opus", "tests/data/mp3/128k.mp3", "tests/data/mp3/l2.mp2", "tests/data/mp3/mpeg25.mp3"];
   for i in 0..16 { fuzz_file(files[i], rounds); }
-  // pure noise
   var junk: uint8* = (uint8*)malloc(5000);
   for r in 0..rounds {
     var n: int64 = (int64)(t_rand() % 5000);

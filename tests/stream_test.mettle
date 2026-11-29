@@ -1,5 +1,4 @@
-// The stream layer: format detection, reading every test file through one
-// API, seeking, whole-file loading, and the mixer player.
+// The stream layer: format detection, every test file through one API, seeking, whole-file loading, the mixer player.
 import "audio/audio";
 import "std/mem";
 import "tutil";
@@ -38,7 +37,6 @@ fn one(dir: string, name: string, want: int32) {
     }
     t_ok(name + " seek gives the same samples", same);
   }
-  // audio_load agrees on the length
   var pcm: AudioPcm;
   t_eq(name + " load", (int64)audio_load(b.data, b.len, &pcm), 0);
   t_eq(name + " load frames", pcm.frames, total);

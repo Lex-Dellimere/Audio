@@ -1,9 +1,4 @@
-// Fixed tables of the SILK layer of Opus (RFC 6716 section 4.2). Values
-// are those of the reference decoder (libopus silk/tables_*.c,
-// pitch_est_tables.c, table_LSF_cos.c and resampler_rom.c; BSD license,
-// Copyright (c) 2006-2011 Skype Limited).
-
-// ---- NLSF codebook, narrow and medium band (order 10) ----
+// Fixed tables of the SILK layer (RFC 6716 section 4.2) from libopus silk/ (BSD, Copyright (c) 2006-2011 Skype Limited).
 
 export const AUDIO_OPUS_SILK_CB1_NBMB_Q8: uint8[320] = [
   12, 35, 60, 83, 108, 132, 157, 180,
@@ -136,8 +131,6 @@ export const AUDIO_OPUS_SILK_PRED_NBMB_Q8: uint8[18] = [
 ];
 
 export const AUDIO_OPUS_SILK_DMIN_NBMB_Q15: int16[11] = [250, 3, 6, 3, 3, 3, 4, 3, 3, 3, 461];
-
-// ---- NLSF codebook, wide band (order 16) ----
 
 export const AUDIO_OPUS_SILK_CB1_WB_Q8: uint8[512] = [
   7, 23, 38, 54, 69, 85, 100, 116,
@@ -308,8 +301,6 @@ export const AUDIO_OPUS_SILK_PRED_WB_Q8: uint8[30] = [
 
 export const AUDIO_OPUS_SILK_DMIN_WB_Q15: int16[17] = [100, 3, 40, 3, 3, 3, 5, 14, 14, 10, 11, 3, 8, 9, 7, 3, 347];
 
-// ---- gains ----
-
 export const AUDIO_OPUS_SILK_GAIN_ICDF: uint8[24] = [
   224, 112, 44, 15, 3, 2, 1, 0,
   254, 237, 192, 132, 70, 23, 4, 0,
@@ -321,8 +312,6 @@ export const AUDIO_OPUS_SILK_DELTA_GAIN_ICDF: uint8[41] = [
   24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9,
   8, 7, 6, 5, 4, 3, 2, 1, 0
 ];
-
-// ---- long-term prediction ----
 
 export const AUDIO_OPUS_SILK_LTP_PER_INDEX_ICDF: uint8[3] = [
   179, 99, 0
@@ -386,8 +375,6 @@ export const AUDIO_OPUS_SILK_LTPSCALES_Q14: int16[3] = [
   15565, 12288, 8192
 ];
 
-// ---- pitch ----
-
 export const AUDIO_OPUS_SILK_PITCH_LAG_ICDF: uint8[32] = [
   253, 250, 244, 233, 212, 182, 150, 131, 120, 110, 98, 85, 72, 60, 49, 40,
   32, 25, 19, 15, 13, 11, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0
@@ -444,8 +431,6 @@ export const AUDIO_OPUS_SILK_CB_LAGS_STAGE3_10MS: int8[24] = [
   0, 1, 0, 1, -1, 2, -1, 2, -2, 3, -2, 3
 ];
 
-// ---- excitation pulses ----
-
 export const AUDIO_OPUS_SILK_MAX_PULSES: uint8[4] = [
   8, 10, 12, 16
 ];
@@ -477,8 +462,6 @@ export const AUDIO_OPUS_SILK_SIGN_ICDF: uint8[42] = [
   255, 46, 66, 78, 87, 94, 104, 208, 14, 21, 32, 42, 51, 66,
   255, 94, 104, 109, 112, 115, 118, 248, 53, 69, 80, 88, 95, 102
 ];
-
-// ---- other ----
 
 export const AUDIO_OPUS_SILK_STEREO_PRED_Q13: int16[16] = [
   -13732, -10050, -8266, -7526, -6500, -5000, -2950, -820, 820, 2950, 5000, 6500, 7526, 8266, 10050, 13732
@@ -555,8 +538,6 @@ export const AUDIO_OPUS_SILK_LSF_COS_Q12: int16[129] = [
   -7568, -7644, -7714, -7778, -7840, -7896, -7946, -7994, -8034, -8072, -8104, -8130, -8152, -8170, -8182, -8190,
   -8192
 ];
-
-// ---- resampler ----
 
 export const AUDIO_OPUS_SILK_UP2_HQ_0: int16[3] = [
   1746, 14986, -26453

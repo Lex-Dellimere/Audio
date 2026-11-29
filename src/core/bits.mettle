@@ -1,21 +1,10 @@
-// Readers over a block of memory. None of them ever reads past the end:
-// a read past it gives zeros and sets a flag, so a decoder can read a whole
-// header and check once.
-//
-//   AudioRd    bytes, little or big endian (RIFF, Ogg, ID3 headers)
-//   AudioBits  bits, most significant first (FLAC, MP3, Opus headers)
-//   AudioBitsL bits, least significant first (Vorbis)
-//
-// Also the checksums the formats use: CRC-8 and CRC-16 (FLAC) and the
-// Ogg CRC-32.
-
-// ---- bytes ----
+// Byte and bit readers and the CRCs the formats use. A read past the end gives zeros and sets a flag.
 
 export struct AudioRd {
   p: uint8*;
   n: int64;
   pos: int64;
-  bad: bool;      // set once a read went past the end
+  bad: bool;
 }
 
 export fn audio_rd_init(r: AudioRd*, p: uint8*, n: int64) {
@@ -100,17 +89,15 @@ export fn audio_bytes_is(p: uint8*, n: int64, tag: string) -> bool {
   return true;
 }
 
-// ---- bits, most significant first ----
-
 // `cache` holds the next `cnt` bits at its top. Bits past the end of the
 // data read as zero and count in `over`.
 export struct AudioBits {
   p: uint8*;
   n: int64;
-  pos: int64;     // next byte to load into the cache
+  pos: int64;
   cache: uint64;
   cnt: int32;
-  over: int64;    // bits read past the end
+  over: int64;
 }
 
 export fn audio_bits_init(b: AudioBits*, p: uint8*, n: int64) {
@@ -133,7 +120,6 @@ export fn audio_bits_init(b: AudioBits*, p: uint8*, n: int64) {
     b->cache = b->cache | (w >> b->cnt);
     b->cnt = b->cnt + take * 8;
     b->pos = b->pos + (int64)take;
-    // bits below the count stay zero
     if (b->cnt < 64) { b->cache = b->cache & ~(~(uint64)0 >> b->cnt); }
     return;
   }
@@ -173,7 +159,6 @@ export fn audio_bits_sget(b: AudioBits*, k: int32) -> int32 {
   return ((int32)(v << sh)) >> sh;
 }
 
-/// Reads one bit.
 export fn audio_bits_bit(b: AudioBits*) -> int32 {
   return (int32)audio_bits_get(b, 1);
 }
@@ -184,7 +169,6 @@ export fn audio_bits_peek(b: AudioBits*, k: int32) -> uint32 {
   return (uint32)(b->cache >> (64 - k));
 }
 
-/// Moves past k bits (any count).
 export fn audio_bits_skip(b: AudioBits*, k: int64) {
   var left: int64 = k;
   while (left > 0) {
@@ -210,7 +194,6 @@ export fn audio_bits_unary(b: AudioBits*, max: int32) -> int32 {
       if (z >= max) { return max; }
       continue;
     }
-    // leading zeros of the cache, at most cnt
     var c: uint64 = b->cache;
     var lz: int32 = 0;
     if ((c >> 32) == 0) { lz = lz + 32; c = c << 32; }
@@ -227,7 +210,6 @@ export fn audio_bits_unary(b: AudioBits*, max: int32) -> int32 {
       continue;
     }
     z = z + lz;
-    // drop the zeros and the 1
     b->cache = b->cache << lz;
     b->cache = b->cache << 1;
     b->cnt = b->cnt - lz - 1;
@@ -237,12 +219,10 @@ export fn audio_bits_unary(b: AudioBits*, max: int32) -> int32 {
   return max;
 }
 
-/// Bits read so far.
 export fn audio_bits_tell(b: AudioBits*) -> int64 {
   return b->pos * 8 - (int64)b->cnt;
 }
 
-/// Skips to the next byte boundary.
 export fn audio_bits_align(b: AudioBits*) {
   var r: int32 = b->cnt & 7;
   if (r != 0) { audio_bits_get(b, r); }
@@ -256,13 +236,11 @@ export fn audio_bits_byte(b: AudioBits*) -> int64 {
 /// True if any read went past the end.
 export fn audio_bits_bad(b: AudioBits*) -> bool { return b->over > 0; }
 
-// ---- bits, least significant first ----
-
 export struct AudioBitsL {
   p: uint8*;
   n: int64;
   pos: int64;
-  cache: uint64;  // next cnt bits at the bottom
+  cache: uint64;
   cnt: int32;
   over: int64;
 }
@@ -307,7 +285,6 @@ export fn audio_bitsl_peek(b: AudioBitsL*, k: int32) -> uint32 {
   return (uint32)(b->cache & (((uint64)1 << k) - 1));
 }
 
-/// Drops k bits after a peek.
 export fn audio_bitsl_drop(b: AudioBitsL*, k: int32) {
   if (k > b->cnt) {
     b->over = b->over + (int64)(k - b->cnt);
@@ -323,8 +300,6 @@ export fn audio_bitsl_drop(b: AudioBitsL*, k: int32) {
 export fn audio_bitsl_left(b: AudioBitsL*) -> int64 {
   return (b->n - b->pos) * 8 + (int64)b->cnt;
 }
-
-// ---- checksums ----
 
 var g_crc_ready: bool = false;
 var g_crc8: uint8[256];

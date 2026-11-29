@@ -1,12 +1,5 @@
-// Opus decoder: decode the test files and compare with the reference
-// decodes, sample exact seeking, packet parsing, and a fuzz loop over
-// broken files (run it under `mbuild -p safe test opus`).
-//
-// Two references are used when present: X.f32 (ffmpeg's own Opus
-// decoder, made by tools/make_testdata.sh) and X.lib.f32 (libopus through
-// ffmpeg: `ffmpeg -c:a libopus -i X.opus -f f32le X.lib.f32`). ffmpeg's
-// own decoder resamples SILK with a different filter than libopus, so
-// for SILK and hybrid files only the libopus reference is close.
+// Opus decoder: test files against reference decodes, sample exact seeking, packet parsing, and a fuzz loop (run it under `mbuild -p safe test opus`).
+// References: X.f32 (ffmpeg's decoder, made by tools/make_testdata.sh) and X.lib.f32 (libopus through ffmpeg); ffmpeg resamples SILK differently, so only X.lib.f32 is close for SILK and hybrid files.
 import "audio/codec/opus";
 import "audio/codec/opus_pkt";
 import "audio/core/file";
@@ -153,7 +146,6 @@ fn compare(name: string, min_ff: float64, min_lib: float64) {
       first_ok = true;
     }
     t_eq("{name} seek {tgt} frames", seen, want);
-    // after 80 ms of pre-roll the decoder state has nearly converged
     var ssnr: float64 = 200.0;
     if (nse > 0.0 && sig > 0.0) { ssnr = 10.0 * audio_log10(sig / nse); }
     if (sig == 0.0 && nse > 0.0) { ssnr = 0.0; }
@@ -172,16 +164,13 @@ fn compare(name: string, min_ff: float64, min_lib: float64) {
 
 fn parse_tests() {
   var f: AudioOpusFrames;
-  // code 0: one frame
   var a: uint8[4] = [0xFC, 1, 2, 3];
   t_eq("code0", (int64)audio_opus_parse(&a[0], 4, false, &f), 1);
   t_eq("code0 size", (int64)f.size[0], 3);
-  // code 1: two equal frames
   var b: uint8[5] = [0xFD, 1, 2, 3, 4];
   t_eq("code1", (int64)audio_opus_parse(&b[0], 5, false, &f), 2);
   t_eq("code1 size", (int64)f.size[1], 2);
   t_ok("code1 odd", audio_opus_parse(&b[0], 4, false, &f) < 0);
-  // code 2: sizes 1 and 2
   var c: uint8[5] = [0xFE, 1, 9, 8, 7];
   t_eq("code2", (int64)audio_opus_parse(&c[0], 5, false, &f), 2);
   t_eq("code2 size0", (int64)f.size[0], 1);
@@ -223,13 +212,11 @@ fn mutate(src: uint8*, n: int64, dst: uint8*, cap: int64) -> int64 {
       if (at + len > m) { len = m - at; }
       memmove(dst + at, dst + from, len);
     } else if (kind == 4) {
-      // scramble a run of packet bytes
       var len2: int64 = 1 + (int64)(t_rand() % 32);
       for k in 0..len2 {
         if (at + k < m) { dst[at + k] = (uint8)(t_rand() >> 56); }
       }
     } else {
-      // the headers sit in the first bytes
       var h: int64 = (int64)(t_rand() % 160);
       if (h < m) { dst[h] = (uint8)(t_rand() >> 56); }
     }
@@ -360,12 +347,10 @@ fn fuzz(name: string, rounds: int64) {
 
 fn main() -> int32 {
   parse_tests();
-  // CELT
   compare("96k", 70.0, 120.0);
   compare("256k_2ms", 70.0, 120.0);
   compare("64k_60ms", 65.0, 120.0);
   compare("6ch", 70.0, 120.0);
-  // SILK (bit exact against libopus) and hybrid
   compare("8k_mono", 10.0, 150.0);
   compare("16k_voip", 10.0, 120.0);
   compare("mb_10ms", 10.0, 150.0);       // SILK 12 kHz, 10 ms frames

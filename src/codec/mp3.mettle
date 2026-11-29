@@ -1,27 +1,6 @@
-// MP3 (and MP2, MP1) streams: finds the frames, reads the tags, trims the
-// encoder delay and padding, and seeks to any sample. The frames
-// themselves are decoded by mp3_dec.
-//
-//   var m: AudioMp3;
-//   if (audio_mp3_open(&m, data, size) == AUDIO_OK) {
-//     while (audio_mp3_next(&m) == AUDIO_OK) { ... m.out[0 .. m.out_frames * channels] ... }
-//   }
-//   audio_mp3_close(&m);
-//
-// Channels are mono or stereo (L R), the same order as WAV.
-//
-// Tags: ID3v2 at the start is skipped using the size in its header, and
-// ID3v1 and APEv2 at the end are cut off. A Xing/Info or VBRI frame at the
-// start is not sound and is skipped. With a LAME (or Lavf/Lavc) extension
-// in the Xing/Info frame, the first 529 + encoder delay samples and the
-// encoder padding at the end are dropped, as ffmpeg does, so the length
-// is the length of the original sound. Without it nothing is dropped.
-//
-// Syncing needs a run of frames with the same layout (version, layer,
-// sample rate), as minimp3 does, so stray 0xFF bytes in garbage are not
-// taken for frames. Garbage between frames is skipped. A frame that fails
-// to decode gives silence, so every frame is worth the same number of
-// samples and seeking stays exact.
+// MP3 (and MP2, MP1) streams: finds frames, reads tags, trims encoder delay and padding, seeks to any sample; mp3_dec decodes the frames.
+// A LAME or Lavf extension in the Xing/Info frame sets the trim (529 + delay at the start, padding at the end), as ffmpeg does; without it nothing is dropped.
+// Syncing needs a run of frames with the same layout, as minimp3 does; a frame that fails to decode gives silence, so seeking stays exact.
 
 import "std/mem";
 import "../core/status";
@@ -36,7 +15,6 @@ export struct AudioMp3 {
   info: AudioInfo;      // channels, rate, frames, fmt = AUDIO_F32, bits = 0
   out: float32*;        // interleaved samples of the last block
   out_frames: int32;
-  // stream
   p: uint8*;
   n: int64;             // end of the frame data (tags at the end cut off)
   first: int64;         // offset of the first sound frame
@@ -51,15 +29,12 @@ export struct AudioMp3 {
   start: int64;
   end: int64;
   skip_to: int64;       // after a seek, samples before this are dropped
-  // decoding
   dec: AudioMp3Dec*;
   pcm: float32*;
   tmp: float32*;
   pos: int64;           // where to look for the next frame
   fidx: int64;          // index of the next frame
 }
-
-// ---- frame walking ----
 
 // Size (with padding) of a frame of this stream at `at`, or 0.
 fn mp3_frame_len(m: AudioMp3*, at: int64) -> int32 {
@@ -150,8 +125,6 @@ fn mp3_walk(m: AudioMp3*, at: int64, off: int64*, size: int32*) -> bool {
   return mp3_find(m, at, true, off, size);
 }
 
-// ---- tags ----
-
 fn mp3_be32(p: uint8*) -> int64 {
   return ((int64)p[0] << 24) | ((int64)p[1] << 16) | ((int64)p[2] << 8) | (int64)p[3];
 }
@@ -212,8 +185,6 @@ fn mp3_read_tag(m: AudioMp3*, off: int64, size: int32, t: Mp3Tag*) {
     t->frames = mp3_be32(m->p + vb + 14);
   }
 }
-
-// ---- open, next, seek, close ----
 
 export fn audio_mp3_close(m: AudioMp3*) {
   if (m->dec != 0) { free(m->dec); }
@@ -304,7 +275,6 @@ export fn audio_mp3_open(m: AudioMp3*, p: uint8*, n: int64) -> int32 {
     at = off + (int64)size;
   }
 
-  // trimming
   var spf: int64 = (int64)m->spf;
   var total: int64 = cnt * spf;
   m->start = 0;
@@ -405,7 +375,6 @@ export fn audio_mp3_seek(m: AudioMp3*, frame: int64) -> int32 {
   var spf: int64 = (int64)m->spf;
   var target: int64 = m->start + frame;
   var fi: int64 = target / spf;
-  // walk to frame fi, remembering the frames just before it
   var lo: int64 = fi - MP3_SEEK_BACK - 2;
   if (lo < 0) { lo = 0; }
   var offs: int64[128];

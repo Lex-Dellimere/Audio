@@ -1,9 +1,4 @@
-// convert: change a sound file from one format to another.
-//
-//   convert IN OUT [LEVEL]
-//
-// IN may be any format audio reads. OUT is picked by its ending: .wav or .flac
-// (LEVEL 0-8 for FLAC, default 5).
+// convert IN OUT [LEVEL]: change a sound file's format; OUT ends in .wav or .flac (FLAC LEVEL 0-8, default 5).
 import "audio/audio";
 import "std/io";
 import "std/conv";

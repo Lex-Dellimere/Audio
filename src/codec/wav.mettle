@@ -1,14 +1,5 @@
-// WAV: RIFF/WAVE and RF64 files (EBU Tech 3306), read and written.
-//
-// Reads PCM (8 to 32 bits, any valid-bits count), IEEE float (32 and 64
-// bits), A-law and mu-law (ITU-T G.711), IMA ADPCM and Microsoft ADPCM,
-// and WAVE_FORMAT_EXTENSIBLE around any of them. Writes PCM and float,
-// with WAVE_FORMAT_EXTENSIBLE when there are more than 2 channels or a
-// speaker mask, and RF64 when the data passes 4 GB.
-//
-// The decoder follows the stream contract in codec/stream.mettle: open,
-// then next() hands out blocks of up to 1024 frames as full-scale int32
-// (outi) for integer data or float32 (out) for float data.
+// WAV: RIFF/WAVE and RF64 (EBU Tech 3306), read and written, following the stream contract in codec/stream.mettle.
+// Reads PCM, float, A-law, mu-law, IMA and Microsoft ADPCM, and WAVE_FORMAT_EXTENSIBLE around any of them.
 
 import "std/mem";
 import "../core/status";
@@ -38,14 +29,12 @@ export struct AudioWav {
   align: int32;       // bytes per frame, or per ADPCM block
   ssize: int32;       // bytes per sample (PCM and float)
   spb: int32;         // frames per ADPCM block
-  pos: int64;         // next frame to hand out
+  pos: int64;
   coef: int32[64];    // MS ADPCM coefficient pairs
   ncoef: int32;
   blk: int32*;        // one decoded ADPCM block, interleaved
   blk_no: int64;      // which block is in blk, or -1
 }
-
-// ---- G.711 ----
 
 fn wav_alaw(v: int32) -> int32 {
   var a: int32 = v ^ 0x55;
@@ -63,8 +52,6 @@ fn wav_mulaw(v: int32) -> int32 {
   if ((u & 0x80) != 0) { return 0x84 - t; }
   return t - 0x84;
 }
-
-// ---- ADPCM ----
 
 const IMA_STEP: int32[89] = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45,
   50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371,
@@ -151,7 +138,7 @@ fn wav_adpcm_block(d: AudioWav*, b: int64) -> int32 {
     o[c] = s2[c];
     if (spb > 1) { o[ch + c] = s1[c]; }
   }
-  var n: int64 = 2 * (int64)ch;     // samples written
+  var n: int64 = 2 * (int64)ch;
   var total: int64 = (int64)spb * (int64)ch;
   var hi: bool = true;
   while (n < total && at < len) {
@@ -173,8 +160,6 @@ fn wav_adpcm_block(d: AudioWav*, b: int64) -> int32 {
   }
   return AUDIO_OK;
 }
-
-// ---- reading ----
 
 /// Reads the headers of a WAV file in memory.
 export fn audio_wav_open(d: AudioWav*, p: uint8*, n: int64) -> int32 {
@@ -362,7 +347,6 @@ export fn audio_wav_next(d: AudioWav*) -> int32 {
   return AUDIO_OK;
 }
 
-/// Moves to a frame.
 export fn audio_wav_seek(d: AudioWav*, frame: int64) -> int32 {
   if (frame < 0) { return AUDIO_E_ARG; }
   d->pos = frame;
@@ -406,8 +390,6 @@ export fn audio_wav_decode(p: uint8*, n: int64, pcm: AudioPcm*) -> int32 {
   pcm->frames = at;
   return AUDIO_OK;
 }
-
-// ---- writing ----
 
 /// Writes pcm as a WAV file. U8, S16, S24 and S32 become PCM; F32 and F64
 /// become IEEE float.

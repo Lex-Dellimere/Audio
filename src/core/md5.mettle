@@ -1,5 +1,4 @@
-// MD5 (RFC 1321). FLAC stores the MD5 of its decoded samples, so a
-// decoder can check its own output and an encoder can write it.
+// MD5 (RFC 1321), for the checksum FLAC stores of its decoded samples.
 
 import "std/mem";
 

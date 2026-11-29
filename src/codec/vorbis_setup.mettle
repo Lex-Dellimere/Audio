@@ -1,13 +1,5 @@
-// Vorbis setup: the identification header and the setup header
-// (codebooks, floors, residues, mappings and modes) of the Vorbis I
-// specification, unpacked into tables the packet decoder reads.
-//
-// Codebooks follow stb_vorbis: codewords are built from the lengths with
-// its "lowest free leaf" walk, codes of up to VB_FAST bits are found with
-// one table lookup, and longer codes by a binary search over the sorted,
-// bit-reversed long codes. Only the entries that have a codeword get a
-// slot, so sparse books stay small, and VQ vectors (lookup types 1 and 2)
-// are unpacked at setup into one row per slot.
+// Vorbis setup: the identification and setup headers (codebooks, floors, residues, mappings, modes) unpacked into tables the packet decoder reads.
+// Codebooks follow stb_vorbis: codes up to VB_FAST bits take one table lookup, longer ones a binary search; only entries with a codeword get a slot.
 
 import "std/mem";
 import "../core/amath";
@@ -38,7 +30,6 @@ export struct AudioVorbisBook {
 
 export struct AudioVorbisFloor {
   kind: int32;        // 0 or 1
-  // floor 0
   order: int32;
   rate: int32;
   bark: int32;
@@ -48,7 +39,6 @@ export struct AudioVorbisFloor {
   books: int32[16];
   map: int32*[2];     // per block size: bark index of each of n/2 bins, then -1
   cosw: float32*[2];  // cos(omega) of each bin
-  // floor 1
   parts: int32;
   pclass: int32[32];
   cdim: int32[16];
@@ -203,7 +193,6 @@ fn vs_lookup1(entries: int64, dim: int32) -> int64 {
   return r;
 }
 
-// Heap sort of 64-bit keys.
 fn vs_sort(a: uint64*, n: int32) {
   if (n < 2) { return; }
   var start: int32 = n / 2;
@@ -357,7 +346,6 @@ fn vs_book(s: AudioVorbisSetup*, b: AudioBitsL*, c: AudioVorbisBook*) -> int32 {
       free(keys);
     }
   }
-  // vector lookup
   var lt: int64 = vs_bits(b, 4);
   if (lt > 2) { return AUDIO_E_DATA; }
   c->lookup = (int32)lt;
@@ -644,7 +632,6 @@ export fn audio_vorbis_parse_setup(s: AudioVorbisSetup*, p: uint8*, n: int64) ->
   audio_bitsl_init(&b, p + 7, n - 7);
   var bp: AudioBitsL* = &b;
   var rc: int32 = AUDIO_OK;
-  // codebooks
   s->nbooks = (int32)vs_bits(bp, 8) + 1;
   s->books = (AudioVorbisBook*)vs_alloc(s, (int64)s->nbooks * sizeof(AudioVorbisBook));
   if (s->books == 0) { return AUDIO_E_MEM; }

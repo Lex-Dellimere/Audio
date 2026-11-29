@@ -1,7 +1,4 @@
-// play: plays a sound file (any format) through the mixer, streaming it,
-// or a short beep when no file is given.
-//
-//   play [FILE]
+// play [FILE]: play a sound file through the mixer, or a short beep with no file.
 import "audio/audio";
 import "std/io";
 import "std/conv";

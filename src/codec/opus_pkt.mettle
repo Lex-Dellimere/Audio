@@ -1,7 +1,4 @@
-// One Opus stream (RFC 6716 sections 3 and 4): the TOC byte, frame
-// packing codes 0 to 3, and the glue between SILK and CELT (hybrid mode,
-// redundant CELT frames at mode switches, cross-fades). A port of
-// opus_decoder.c of libopus (BSD), float build. Output is float, 48 kHz.
+// One Opus stream (RFC 6716 sections 3 and 4): TOC byte, frame packing codes 0 to 3, and the glue between SILK and CELT; a port of libopus opus_decoder.c (BSD).
 
 import "std/mem";
 import "../core/status";
@@ -88,7 +85,6 @@ fn toc_bandwidth(toc: int32) -> int32 {
   return (toc >> 5) & 3;
 }
 
-// The frames of one packet.
 export struct AudioOpusFrames {
   toc: int32;
   count: int32;
@@ -290,7 +286,6 @@ fn decode_frame(st: AudioOpusDec*, data0: uint8*, len0: int32, pcm: float32*, fr
   if (audiosize > frame_size) { return AUDIO_E_ARG; }
   frame_size = audiosize;
 
-  // SILK
   if (mode != AUDIO_OPUS_MODE_CELT) {
     var silk_ptr: int16* = &st->silk_pcm[0];
     if (st->prev_mode == AUDIO_OPUS_MODE_CELT) { audio_opus_silk_reset(&st->silk); }

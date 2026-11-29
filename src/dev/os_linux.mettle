@@ -1,10 +1,5 @@
-// Linux sound back ends. PulseAudio is tried first: it is the sound server
-// on most desktops, and PipeWire serves the same interface. ALSA is the
-// fall back (and is chosen by a device name like "hw:0" or "alsa:NAME").
-// Both libraries are loaded at run time with dlopen, so a program still
-// starts on a machine without them and just gets AUDIO_E_DEVICE.
-//
-// The device thread is a pthread (the sound libraries need one).
+// Linux back ends: PulseAudio first (PipeWire serves the same interface), ALSA for names like "hw:0" or "alsa:NAME".
+// Both libraries load with dlopen, so a machine without them gets AUDIO_E_DEVICE.
 
 import "std/mem";
 import "std/thread_posix" as pt;
@@ -12,10 +7,7 @@ import "std/thread" as th;
 import "../core/status";
 import "types";
 
-// The device each thread serves. The thread gets its slot number, not a
-// pointer: a pointer passed through the thread start argument loses its
-// allocation record in bounds-checked (--safe) builds, while one read from
-// a global keeps it.
+// The device each thread serves, found by slot number: a pointer passed as the thread argument loses its allocation record under --safe.
 const DEV_SLOTS = 32;
 var g_devs: AudioDevice*[32];
 var g_dev_used: int32[32];
@@ -312,7 +304,6 @@ fn dev_thread(arg: cstring) -> cstring {
   return (cstring)0;
 }
 
-/// Starts the device thread.
 export fn audio_os_start(d: AudioDevice*) -> int32 {
   var slot: int32 = dev_claim(d);
   if (slot < 0) { return AUDIO_E_LIMIT; }
@@ -330,7 +321,6 @@ export fn audio_os_start(d: AudioDevice*) -> int32 {
   return AUDIO_OK;
 }
 
-/// Stops the device thread and waits for it.
 export fn audio_os_stop(d: AudioDevice*) {
   th.InterlockedExchange(&d->running, 0);
   if (d->thread != 0) {
@@ -340,7 +330,6 @@ export fn audio_os_stop(d: AudioDevice*) {
   }
 }
 
-/// Closes the back end.
 export fn audio_os_close(d: AudioDevice*) {
   var err: int32 = 0;
   if (d->h != 0) {

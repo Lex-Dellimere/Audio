@@ -1,6 +1,4 @@
-// MP3: every test file against ffmpeg's decode (frame count, largest
-// error, SNR), seeking against a straight decode, tags and garbage, and a
-// fuzz loop over broken copies of the files (run it under -p safe).
+// MP3: every test file against ffmpeg's decode, seeking, tags and garbage, and a fuzz loop (run it under -p safe).
 import "audio/codec/mp3";
 import "audio/core/file";
 import "audio/core/buf";
@@ -139,7 +137,6 @@ fn seek_test(name: string) {
     t_ok("{name} seek {t} same samples ({maxe})", maxe <= 0.000001);
     t_ok("{name} seek {t} got samples", count > 0);
   }
-  // seek to the end, then read to the end after a seek near it
   t_eq("{name} seek end", (int64)audio_mp3_seek(&m, d.frames), 0);
   t_eq("{name} end after seek", (int64)audio_mp3_next(&m), (int64)AUDIO_END);
   audio_mp3_seek(&m, d.frames - 10);
@@ -170,7 +167,6 @@ fn tags_test() {
   k = 1010;
   memcpy(q + k, b.data, n);
   k = k + n;
-  // APEv2 with header, then ID3v1
   var ape: int64 = k;
   var items: int64 = 40;
   for i in 0..(32 + items + 32) { q[k + i] = 0; }
@@ -221,14 +217,12 @@ fn tags_test() {
   t_eq("garbage frames", d.frames, base.frames);
   free(d.data);
 
-  // junk in front and no tag: still found
   for i in 0..500 { q[i] = (uint8)(t_rand() >> 56); }
   memcpy(q + 500, b.data, n);
   t_eq("junk front open", (int64)decode_all(q, n + 500, &d), 0);
   t_eq("junk front frames", d.frames, base.frames);
   free(d.data);
 
-  // not an mp3 at all
   for i in 0..4000 { q[i] = (uint8)(t_rand() >> 56); }
   t_ok("random is not mp3", decode_all(q, 4000, &d) < 0);
 
@@ -248,7 +242,6 @@ fn tags_test() {
   for i in 0..d.frames { if (d.data[i] != (float32)0.0) { nz = nz + 1; } }
   t_eq("layer 1 silent", nz, 0);
   free(d.data);
-  // random frame bodies: must decode without trouble
   for r in 0..20 {
     for f in 0..20 {
       for i in 4..136 { q[f * 136 + i] = (uint8)(t_rand() >> 56); }
@@ -292,7 +285,6 @@ fn mutate(src: uint8*, n: int64, dst: uint8*, cap: int64) -> int64 {
       for k in 0..len { dst[at + k] = (uint8)(t_rand() >> 56); }
       m = m + len;
     } else {
-      // header bytes and side info of a frame near the start
       var h: int64 = (int64)(t_rand() % 512);
       if (h < m) { dst[h] = (uint8)(t_rand() >> 56); }
     }

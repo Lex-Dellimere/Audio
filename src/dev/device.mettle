@@ -1,14 +1,5 @@
-// Playback and capture devices.
-//
-//   var dev: AudioDevice;
-//   audio_device_open_mixer(&dev, &mixer, 256);   // plays the mixer, 256-frame periods
-//   audio_device_start(&dev);
-//   ...
-//   audio_device_close(&dev);
-//
-// Linux: PulseAudio (also PipeWire's PulseAudio service), then ALSA.
-// Windows: WASAPI. The callback runs on the device's own thread and must
-// not block: fill (or read) `frames` interleaved float frames and return.
+// Playback and capture devices: PulseAudio then ALSA on Linux, WASAPI on Windows.
+// The callback runs on the device's own thread and must not block.
 
 import "std/mem";
 import "std/thread" as th;
@@ -53,7 +44,6 @@ export fn audio_device_open_mixer(d: AudioDevice*, m: AudioMixer*, period: int32
   return audio_device_open(d, true, "", m->rate, m->ch, period, &mixer_cb, (rawptr)m);
 }
 
-/// Starts calling the callback.
 export fn audio_device_start(d: AudioDevice*) -> int32 {
   if (d->buf == 0) { return AUDIO_E_ARG; }
   if (d->started) { return AUDIO_OK; }
@@ -82,7 +72,6 @@ export fn audio_device_latency_ms(d: AudioDevice*) -> int32 {
   return (int32)((int64)d->bufframes * 1000 / (int64)d->rate);
 }
 
-/// Stops and closes the device.
 export fn audio_device_close(d: AudioDevice*) {
   audio_device_stop(d);
   audio_os_close(d);

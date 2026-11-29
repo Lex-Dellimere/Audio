@@ -1,17 +1,12 @@
-// Windows sound back end: WASAPI in shared mode with event-driven
-// buffering. The device's mix format is not forced: we ask for 32-bit
-// float at our rate and channel count with AUTOCONVERTPCM, so Windows does
-// any conversion. COM calls go through the interfaces' function tables.
+// Windows back end: WASAPI in shared mode, event driven, asking for 32-bit float with AUTOCONVERTPCM.
+// COM calls go through the interfaces' function tables.
 
 import "std/mem";
 import "std/thread" as th;
 import "../core/status";
 import "types";
 
-// The device each thread serves. The thread gets its slot number, not a
-// pointer: a pointer passed through the thread start argument loses its
-// allocation record in bounds-checked (--safe) builds, while one read from
-// a global keeps it.
+// The device each thread serves, found by slot number: a pointer passed as the thread argument loses its allocation record under --safe.
 const DEV_SLOTS = 32;
 var g_devs: AudioDevice*[32];
 var g_dev_used: int32[32];

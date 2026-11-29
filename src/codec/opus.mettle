@@ -1,23 +1,6 @@
-// Ogg Opus decoder (RFC 7845 over RFC 6716, with the RFC 8251 fixes).
-// Output is always 48000 Hz float32, interleaved.
-//
-//   var d: AudioOpus;
-//   memset(&d, 0, sizeof(AudioOpus));
-//   if (audio_opus_open(&d, data, size) == AUDIO_OK) {
-//     while (audio_opus_next(&d) == AUDIO_OK) { ... d.out[0 .. d.out_frames * channels] ... }
-//   }
-//   audio_opus_close(&d);
-//
-// Pre-skip, the output gain and end trimming (from the last granule
-// position) are applied, so the output has exactly info.frames frames.
-// Channel order: mapping family 1 uses Vorbis order, which is changed to
-// WAV order here:
-//   3: L C R            -> L R C
-//   5: FL C FR RL RR    -> FL FR C RL RR
-//   6: FL C FR RL RR LFE -> FL FR C LFE RL RR
-//   7: FL C FR SL SR RC LFE -> FL FR C LFE RC SL SR
-//   8: FL C FR SL SR RL RR LFE -> FL FR C LFE RL RR SL SR
-// Families 0, 2 and 255 keep the stream order.
+// Ogg Opus decoder (RFC 7845 over RFC 6716, with the RFC 8251 fixes); output is 48000 Hz float32, interleaved.
+// Pre-skip, output gain and end trimming are applied, so the output has exactly info.frames frames.
+// Channel order: mapping family 1 (Vorbis order) becomes WAV order; families 0, 2 and 255 keep the stream order.
 
 import "std/mem";
 import "../core/status";
@@ -31,7 +14,6 @@ export struct AudioOpus {
   info: AudioInfo;
   out: float32*;
   out_frames: int32;
-  // stream
   p: uint8*;
   n: int64;
   ogg: AudioOgg;
@@ -119,7 +101,6 @@ fn opus_headers(d: AudioOpus*, o: AudioOgg*, setup: bool) -> int32 {
   return AUDIO_OK;
 }
 
-// Back to the first audio packet.
 fn opus_rewind(d: AudioOpus*) -> int32 {
   audio_ogg_free(&d->ogg);
   audio_ogg_init(&d->ogg, d->p, d->n);
@@ -251,7 +232,6 @@ export fn audio_opus_seek(d: AudioOpus*, frame: int64) -> int32 {
   if (frame < 0) { return AUDIO_E_ARG; }
   var target: int64 = d->start + (int64)d->pre_skip + frame;
   var want: int64 = target - 3840;
-  // find the last page whose granule is at most `want` (bisection)
   var best_off: int64 = -1;
   var best_gran: int64 = -1;
   if (want > d->start) {

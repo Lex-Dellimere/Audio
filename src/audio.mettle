@@ -1,15 +1,4 @@
-// audio: sound for Mettle, written in pure Mettle.
-//
-//   import "audio/audio";
-//
-// This file has no exports of its own, so it re-exports every module below.
-// All exported names start with audio_, Audio or AUDIO_.
-//
-//   core/   status codes, AudioPcm and formats, AudioBuf, bit readers, files
-//   dsp/    format conversion, channel mixing, resampling
-//   codec/  WAV, FLAC, Ogg, Vorbis, Opus, MP3, and loading by name
-//   mix/    the low-latency mixer and ring buffer
-//   dev/    playback and capture devices
+// audio: the facade that re-exports core, dsp, codec, mix and dev. Import "audio/audio".
 
 import "core/status";
 import "core/amath";

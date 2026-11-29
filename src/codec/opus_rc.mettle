@@ -1,7 +1,5 @@
-// Opus range decoder (RFC 6716 section 4.1), shared by SILK and CELT.
-// Follows the reference decoder (libopus entdec.c, BSD) step by step, so
-// the decoded symbols match it exactly. Reads past the end of the data
-// give zeros, as in the reference; nothing is ever read out of bounds.
+// Opus range decoder (RFC 6716 section 4.1), shared by SILK and CELT, matching libopus entdec.c (BSD) symbol for symbol.
+// Reads past the end of the data give zeros, as in the reference; nothing is read out of bounds.
 
 export struct AudioOpusRc {
   buf: uint8*;

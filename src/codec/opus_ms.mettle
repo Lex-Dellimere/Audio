@@ -1,7 +1,4 @@
-// Opus multistream packets (RFC 7845 section 5.1.1, libopus
-// opus_multistream_decoder.c): several Opus streams, the first
-// `ncoupled` of them stereo, packed in one packet, and a table that says
-// which decoded channel feeds each output channel.
+// Opus multistream packets (RFC 7845 section 5.1.1): several Opus streams, the first `ncoupled` stereo, in one packet, and a table mapping decoded channels to output channels.
 
 import "std/mem";
 import "../core/status";

@@ -1,8 +1,4 @@
-// The CELT layer of Opus (RFC 6716 section 4.3): band energies, bit
-// allocation, PVQ shapes, the inverse MDCT and the pitch post-filter.
-// A port of the float decoder of libopus (BSD): celt_decoder.c, bands.c,
-// vq.c, cwrs.c, rate.c, quant_bands.c, mdct.c and kiss_fft.c. CELT works
-// on a signal scaled to +-32768; the output here is scaled to +-1.
+// CELT layer of Opus (RFC 6716 section 4.3), a port of the libopus float decoder (BSD). CELT works on +-32768; the output here is scaled to +-1.
 
 import "std/mem";
 import "../core/status";
@@ -45,7 +41,6 @@ export struct AudioOpusCelt {
   old_log: float32[42];
   old_log2: float32[42];
   background: float32[42];
-  // scratch, so a frame never allocates
   xbuf: float32[1920];
   freq: float32[960];
   norm: float32[1600];
@@ -63,8 +58,6 @@ export struct AudioOpusCelt {
   thresh: int32[21];
   trim_off: int32[21];
 }
-
-// ---- tables built once ----
 
 var g_ready: bool = false;
 var g_window: float32[120];
@@ -195,8 +188,6 @@ export fn audio_opus_celt_window(i: int32) -> float32 {
   return g_window[i];
 }
 
-// ---- small math ----
-
 @inline fn imin(a: int32, b: int32) -> int32 { if (a < b) { return a; } return b; }
 @inline fn imax(a: int32, b: int32) -> int32 { if (a > b) { return a; } return b; }
 @inline fn fmin32(a: float32, b: float32) -> float32 { if (a < b) { return a; } return b; }
@@ -271,8 +262,6 @@ fn isqrt32(v0: uint32) -> uint32 {
 }
 
 @inline fn lcg(seed: uint32) -> uint32 { return 1664525 * seed + 1013904223; }
-
-// ---- FFT and inverse MDCT (kiss_fft.c, mdct.c) ----
 
 fn bfly2(f: float32*, n: int32) {
   var tw: float32 = 0.7071067812;
@@ -517,7 +506,6 @@ fn mdct_backward(inp: float32*, out: float32*, shift: int32, stride: int32) {
   var boff: int32 = 0;
   for s in 0..shift { boff = boff + (480 >> s); }
   var bitrev: int16* = &g_bitrev[boff];
-  // pre-rotation into bit-reversed order
   var yp: float32* = out + (OVERLAP >> 1);
   var x1: int32 = 0;
   var x2: int32 = stride * (n2 - 1);
@@ -570,8 +558,6 @@ fn mdct_backward(inp: float32*, out: float32*, shift: int32, stride: int32) {
     xp = xp - 1;
   }
 }
-
-// ---- PVQ (cwrs.c, vq.c) ----
 
 // Decodes the pulse vector for index i (cwrsi); returns the squared norm.
 fn cwrsi(n0: int32, k0in: int32, i0: uint32, y: int32*) -> float32 {
@@ -634,7 +620,6 @@ fn cwrsi(n0: int32, k0in: int32, i0: uint32, y: int32*) -> float32 {
     }
     n = n - 1;
   }
-  // n == 2
   var p2: uint32 = (uint32)(2 * k + 1);
   var neg2: bool = idx >= p2;
   if (neg2) { idx = idx - p2; }
@@ -645,7 +630,6 @@ fn cwrsi(n0: int32, k0in: int32, i0: uint32, y: int32*) -> float32 {
   if (neg2) { v2 = -v2; }
   y[yi] = v2;
   yy = yy + (float32)(v2 * v2);
-  // n == 1
   var v3: int32 = k;
   if (idx != 0) { v3 = -k; }
   y[yi + 1] = v3;
@@ -724,8 +708,6 @@ fn alg_unquant(st: AudioOpusCelt*, x: float32*, n: int32, k: int32, spread: int3
   }
   return mask;
 }
-
-// ---- band shapes (bands.c) ----
 
 struct CeltBand {
   st: AudioOpusCelt*;
@@ -1277,8 +1259,6 @@ fn quant_all_bands(st: AudioOpusCelt*, start: int32, end: int32, xs: float32*, y
   st->rng = ctx.seed;
 }
 
-// ---- energies (quant_bands.c) ----
-
 fn unquant_coarse(st: AudioOpusCelt*, start: int32, end: int32, intra: int32, dec: AudioOpusRc*, c2: int32, lm: int32) {
   var pbase: int32 = (lm * 2 + intra) * 42;
   var prev: float32[2];
@@ -1346,8 +1326,6 @@ fn unquant_finalise(st: AudioOpusCelt*, start: int32, end: int32, fine: int32*, 
   }
 }
 
-// ---- bit allocation (rate.c) ----
-
 fn compute_allocation(st: AudioOpusCelt*, start: int32, end: int32, offsets: int32*, cap: int32*, alloc_trim: int32, intensity: int32*, dual: int32*, total0: int32, balance_out: int32*, bits: int32*, ebits: int32*, prio: int32*, c2: int32, lm: int32, dec: AudioOpusRc*) -> int32 {
   var total: int32 = imax(total0, 0);
   var skip_start: int32 = start;
@@ -1414,7 +1392,6 @@ fn compute_allocation(st: AudioOpusCelt*, start: int32, end: int32, offsets: int
     bits1[j] = bits1j;
     bits2[j] = bits2j;
   }
-  // interp_bits2pulses
   var alloc_floor: int32 = c2 << BITRES;
   var stereo: int32 = 0;
   if (c2 > 1) { stereo = 1; }
@@ -1561,8 +1538,6 @@ fn compute_allocation(st: AudioOpusCelt*, start: int32, end: int32, offsets: int
   return coded;
 }
 
-// ---- synthesis ----
-
 fn denormalise(x: float32*, freq: float32*, band_e: float32*, start: int32, end0: int32, m: int32, silence: bool) {
   var n: int32 = m * 120;
   var end: int32 = end0;
@@ -1661,7 +1636,6 @@ fn comb_filter(y: float32*, x: float32*, t0in: int32, t1in: int32, n: int32, g0:
     i = i + 1;
   }
   if (g1 == 0.0) { return; }
-  // the constant part (comb_filter_const)
   x4 = x[i - t1 - 2];
   x3 = x[i - t1 - 1];
   x2 = x[i - t1];
@@ -1693,9 +1667,6 @@ fn deemphasis(st: AudioOpusCelt*, out0: float32*, out1: float32*, pcm: float32*,
   }
 }
 
-// ---- the decoder ----
-
-/// Clears the decoder history (OPUS_RESET_STATE).
 export fn audio_opus_celt_reset(st: AudioOpusCelt*) {
   st->rng = 0;
   st->loss_count = 0;
@@ -1855,7 +1826,6 @@ export fn audio_opus_celt_decode(st: AudioOpusCelt*, data: uint8*, len: int32, p
   }
   unquant_coarse(st, start, end, intra, dec, c2, lm);
 
-  // tf_decode
   var tf_res: int32* = &st->tf_res[0];
   {
     var budget: uint32 = dec->storage * 8;
@@ -1947,7 +1917,6 @@ export fn audio_opus_celt_decode(st: AudioOpusCelt*, data: uint8*, len: int32, p
   unquant_finalise(st, start, end, fine_quant, fine_prio, len * 8 - audio_opus_rc_tell(dec), dec, c2);
 
   if (anti_on != 0) {
-    // anti_collapse
     var seed: uint32 = st->rng;
     for i in start..end {
       var n0: int32 = (int32)AUDIO_OPUS_EBANDS[i + 1] - (int32)AUDIO_OPUS_EBANDS[i];

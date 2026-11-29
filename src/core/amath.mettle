@@ -1,6 +1,4 @@
-// The float64 math functions of std/math under audio_ names. std/math is
-// imported under an alias here, so its names (sin, log, min ...) never
-// clash with a program's own, and every part of audio can use these.
+// float64 math from std/math under audio_ names, so audio never clashes with a program's own names.
 
 import "std/math" as m;
 

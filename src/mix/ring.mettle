@@ -1,8 +1,5 @@
-// AudioRing: a single-producer, single-consumer ring of float frames. One
-// thread writes and one thread reads, with no locks: each side moves only
-// its own counter, published with an atomic exchange.
-//
-// Used between a decoder thread and the device callback, and for capture.
+// AudioRing: a single-producer, single-consumer ring of float frames, lock free.
+// Each side moves only its own counter, published with an atomic exchange.
 
 import "std/mem";
 import "std/thread" as th;
