@@ -1,5 +1,5 @@
-// Fuzzing: broken copies of the test files go through the stream layer and the loaders and must give an error or sound, never crash or loop.
-// Run with `mbuild -p safe test fuzz` for bounds checks; `mbuild fuzz N` runs N rounds per file (the test runs 20).
+// fuzzing: broken copies of the test files go through the stream layer and the loaders and must
+// give an error or sound. `mbuild -p safe test fuzz` adds bounds checks.
 import "audio/audio";
 import "std/mem";
 import "std/conv";
@@ -21,7 +21,9 @@ fn mutate(src: uint8*, n: int64, dst: uint8*, cap: int64) -> int64 {
       dst[at] = dst[at] ^ (uint8)(1 << (int32)(t_rand() % 8));
     } else if (kind == 1) {
       var v: uint64 = t_rand() % 4;
-      if (v == 0) { dst[at] = 0; } else if (v == 1) { dst[at] = 255; } else { dst[at] = (uint8)(t_rand() >> 56); }
+      if (v == 0) { dst[at] = 0; }
+      else if (v == 1) { dst[at] = 255; }
+      else { dst[at] = (uint8)(t_rand() >> 56); }
     } else if (kind == 2) {
       m = at;
       break;
@@ -87,7 +89,10 @@ fn try_all(p: uint8*, n: int64) {
 
 fn fuzz_file(path: string, rounds: int32) {
   var b: AudioBuf;
-  if (audio_file_read(path, &b) != AUDIO_OK) { t_ok("read", false); return; }
+  if (audio_file_read(path, &b) != AUDIO_OK) {
+    t_ok("read", false);
+    return;
+  }
   var cap: int64 = b.len + 4096;
   var tmp: uint8* = (uint8*)malloc(cap);
   for r in 0..rounds {

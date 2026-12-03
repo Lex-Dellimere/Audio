@@ -1,5 +1,5 @@
-// Opus decoder: test files against reference decodes, sample exact seeking, packet parsing, and a fuzz loop (run it under `mbuild -p safe test opus`).
-// References: X.f32 (ffmpeg's decoder, made by tools/make_testdata.sh) and X.lib.f32 (libopus through ffmpeg); ffmpeg resamples SILK differently, so only X.lib.f32 is close for SILK and hybrid files.
+// Opus decoder: test files against reference decodes, seeking, packet parsing, and a fuzz loop.
+// X.f32 is ffmpeg's decode (tools/make_testdata.sh), X.lib.f32 is libopus through ffmpeg.
 import "audio/codec/opus";
 import "audio/codec/opus_pkt";
 import "audio/core/file";
@@ -15,11 +15,14 @@ import "tutil";
 const DIR: string = "tests/data/opus/";
 var g_verbose: bool = true;
 
-// Decodes a whole file into a new float block. Returns frames or < 0.
+// decodes a whole file into a new float block. returns frames or < 0.
 fn decode_all(p: uint8*, n: int64, out: float32**, chans: int32*) -> int64 {
   var v: AudioOpus;
   var rc: int32 = audio_opus_open(&v, p, n);
-  if (rc != AUDIO_OK) { audio_opus_close(&v); return (int64)rc; }
+  if (rc != AUDIO_OK) {
+    audio_opus_close(&v);
+    return (int64)rc;
+  }
   var ch: int32 = v.info.channels;
   *chans = ch;
   var cap: int64 = 65536;
@@ -45,7 +48,14 @@ fn decode_all(p: uint8*, n: int64, out: float32**, chans: int32*) -> int64 {
 }
 
 // SNR in dB of pcm against the reference file, or -1000 when it is missing.
-fn snr_against(name: string, ext: string, pcm: float32*, frames: int64, ch: int32, maxe_out: float64*) -> float64 {
+fn snr_against(
+  name: string,
+  ext: string,
+  pcm: float32*,
+  frames: int64,
+  ch: int32,
+  maxe_out: float64*
+) -> float64 {
   var rpath: string = t_join3(DIR, name, ext);
   var ref: AudioBuf;
   var rc: int32 = audio_file_read(rpath, &ref);
@@ -74,7 +84,7 @@ fn snr_against(name: string, ext: string, pcm: float32*, frames: int64, ch: int3
   return 10.0 * audio_log10(sig / noise);
 }
 
-// min_ff: SNR wanted against ffmpeg's decoder; min_lib: against libopus.
+// min_ff: SNR wanted against ffmpeg's decoder. min_lib: against libopus.
 fn compare(name: string, min_ff: float64, min_lib: float64) {
   var path: string = t_join3(DIR, name, ".opus");
   var data: AudioBuf;
@@ -88,7 +98,10 @@ fn compare(name: string, min_ff: float64, min_lib: float64) {
   var frames: int64 = decode_all(data.data, data.len, &pcm, &ch);
   var t1: int64 = bench_time_us();
   t_ok("{name} decodes", frames > 0);
-  if (frames <= 0) { audio_buf_free(&data); return; }
+  if (frames <= 0) {
+    audio_buf_free(&data);
+    return;
+  }
   var v: AudioOpus;
   audio_opus_open(&v, data.data, data.len);
   t_eq("{name} info.frames", v.info.frames, frames);
@@ -111,7 +124,9 @@ fn compare(name: string, min_ff: float64, min_lib: float64) {
 
   // seeking: each target must give exactly the samples of the full decode
   // once the decoder has settled (80 ms of pre-roll), so allow a tiny error
-  var targets: int64[12] = [0, 1, 777, 4096, 31234, frames / 2 + 3, frames - 100, frames - 1, 0, 0, 0, 0];
+  var targets: int64[12] = [
+    0, 1, 777, 4096, 31234, frames / 2 + 3, frames - 100, frames - 1, 0, 0, 0, 0
+  ];
   for ti in 8..12 { targets[ti] = (int64)(t_rand() % (uint64)frames); }
   for ti in 0..12 {
     var tgt: int64 = targets[ti];
@@ -201,7 +216,9 @@ fn mutate(src: uint8*, n: int64, dst: uint8*, cap: int64) -> int64 {
       dst[at] = dst[at] ^ (uint8)(1 << (int32)(t_rand() % 8));
     } else if (kind == 1) {
       var v: uint64 = t_rand() % 4;
-      if (v == 0) { dst[at] = 0; } else if (v == 1) { dst[at] = 255; } else { dst[at] = (uint8)(t_rand() >> 56); }
+      if (v == 0) { dst[at] = 0; }
+      else if (v == 1) { dst[at] = 255; }
+      else { dst[at] = (uint8)(t_rand() >> 56); }
     } else if (kind == 2) {
       m = at;
       break;
@@ -251,7 +268,7 @@ fn fix_crcs(p: uint8*, n: int64) {
   }
 }
 
-// Moves every audio page granule by k and fixes the CRCs.
+// moves every audio page granule by k and fixes the CRCs.
 fn shift_granules(p: uint8*, n: int64, k: int64) {
   var at: int64 = 0;
   while (at + 27 <= n) {
@@ -273,7 +290,7 @@ fn shift_granules(p: uint8*, n: int64, k: int64) {
   fix_crcs(p, n);
 }
 
-// A stream that starts at a later granule (cut from a live stream) gives
+// a stream that starts at a later granule (cut from a live stream) gives
 // the same samples, and seeks the same.
 fn granule_tests(name: string) {
   var path: string = t_join3(DIR, name, ".opus");

@@ -1,4 +1,5 @@
-// bench [FILE...]: decode each file (best of five runs) and time resampling; with no file, the files `mbuild bench` makes. Prints milliseconds and the speedup over real time.
+// bench [FILE...]: decode each file (best of five runs) and time resampling, with no file, the
+// files `mbuild bench` makes. prints milliseconds and the speedup over real time.
 import "audio/audio";
 import "std/io";
 import "std/bench";
@@ -12,7 +13,10 @@ fn report(what: string, us: int64, frames: int64, rate: int32) {
 
 fn decode(path: string) {
   var b: AudioBuf;
-  if (audio_file_read(path, &b) != AUDIO_OK) { println("missing {path}"); return; }
+  if (audio_file_read(path, &b) != AUDIO_OK) {
+    println("missing {path}");
+    return;
+  }
   var best: int64 = -1;
   var frames: int64 = 0;
   var rate: int32 = 1;
@@ -21,7 +25,10 @@ fn decode(path: string) {
     var pcm: AudioPcm;
     var rc: int32 = audio_load(b.data, b.len, &pcm);
     var t: int64 = bench_time_us() - t0;
-    if (rc != AUDIO_OK) { println("{path}: {audio_error_text(rc)}"); break; }
+    if (rc != AUDIO_OK) {
+      println("{path}: {audio_error_text(rc)}");
+      break;
+    }
     frames = pcm.frames;
     rate = pcm.rate;
     audio_pcm_free(&pcm);

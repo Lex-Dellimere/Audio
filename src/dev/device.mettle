@@ -1,5 +1,5 @@
-// Playback and capture devices: PulseAudio then ALSA on Linux, WASAPI on Windows.
-// The callback runs on the device's own thread and must not block.
+// playback and capture devices: PulseAudio then ALSA on Linux, WASAPI on Windows.
+// the callback runs on the device's own thread and must not block.
 
 import "std/mem";
 import "std/thread" as th;
@@ -10,13 +10,14 @@ import "types";
 import "os_linux.mettle" if linux;
 import "os_windows.mettle" if windows;
 
-/// Opens a device. name "" is the default device (on Linux an ALSA name
-/// like "hw:0,0" or "alsa:NAME" picks ALSA). period is the frames per
-/// callback; 256 at 48 kHz is about 5 ms.
-export fn audio_device_open(d: AudioDevice*, playback: bool, name: string, rate: int32, channels: int32, period: int32,
+/// opens a device. name "" is the default device, "hw:0,0" or "alsa:NAME" picks ALSA on Linux.
+/// period is the frames per callback, 256 at 48 kHz is about 5 ms.
+export fn audio_device_open(d: AudioDevice*, playback: bool, name: string, rate: int32,
+    channels: int32, period: int32,
     cb: fn(rawptr, float32*, int32, int32) -> void, user: rawptr) -> int32 {
   memset(d, 0, sizeof(AudioDevice));
-  if (rate < 8000 || rate > 384000 || channels < 1 || channels > AUDIO_MAX_CHANNELS || period < 16 || period > 65536 || cb == 0) {
+  if (rate < 8000 || rate > 384000 || channels < 1 || channels > AUDIO_MAX_CHANNELS ||
+      period < 16 || period > 65536 || cb == 0) {
     return AUDIO_E_ARG;
   }
   if (name.length > 255) { return AUDIO_E_ARG; }
@@ -30,7 +31,10 @@ export fn audio_device_open(d: AudioDevice*, playback: bool, name: string, rate:
   d->buf = (float32*)calloc((int64)period * (int64)channels, 4);
   if (d->buf == 0) { return AUDIO_E_MEM; }
   var rc: int32 = audio_os_open(d);
-  if (rc != AUDIO_OK) { free(d->buf); d->buf = (float32*)0; }
+  if (rc != AUDIO_OK) {
+    free(d->buf);
+    d->buf = (float32*)0;
+  }
   return rc;
 }
 
@@ -38,7 +42,7 @@ fn mixer_cb(user: rawptr, out: float32*, frames: int32, ch: int32) {
   audio_mixer_mix((AudioMixer*)user, out, frames);
 }
 
-/// Opens the default playback device at the mixer's rate and channels,
+/// opens the default playback device at the mixer's rate and channels,
 /// playing the mixer.
 export fn audio_device_open_mixer(d: AudioDevice*, m: AudioMixer*, period: int32) -> int32 {
   return audio_device_open(d, true, "", m->rate, m->ch, period, &mixer_cb, (rawptr)m);
@@ -52,7 +56,7 @@ export fn audio_device_start(d: AudioDevice*) -> int32 {
   return rc;
 }
 
-/// Stops the callbacks (waits for the one running).
+/// stops the callbacks (waits for the one running).
 export fn audio_device_stop(d: AudioDevice*) {
   if (!d->started) { return; }
   audio_os_stop(d);
@@ -64,10 +68,10 @@ export fn audio_device_status(d: AudioDevice*) -> int32 {
   return th.InterlockedCompareExchange(&d->err, 0, 0);
 }
 
-/// The back end in use: AUDIO_DEV_PULSE, AUDIO_DEV_ALSA or AUDIO_DEV_WASAPI.
+/// the back end in use: AUDIO_DEV_PULSE, AUDIO_DEV_ALSA or AUDIO_DEV_WASAPI.
 export fn audio_device_backend(d: AudioDevice*) -> int32 { return d->backend; }
 
-/// About how many milliseconds of sound are buffered ahead of the speakers.
+/// about how many milliseconds of sound are buffered ahead of the speakers.
 export fn audio_device_latency_ms(d: AudioDevice*) -> int32 {
   return (int32)((int64)d->bufframes * 1000 / (int64)d->rate);
 }

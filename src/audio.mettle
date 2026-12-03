@@ -1,4 +1,4 @@
-// audio: the facade that re-exports core, dsp, codec, mix and dev. Import "audio/audio".
+// audio: the facade that re-exports core, dsp, codec, mix and dev. import "audio/audio".
 
 import "core/status";
 import "core/amath";

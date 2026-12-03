@@ -1,5 +1,5 @@
-// Opus range decoder (RFC 6716 section 4.1), shared by SILK and CELT, matching libopus entdec.c (BSD) symbol for symbol.
-// Reads past the end of the data give zeros, as in the reference; nothing is read out of bounds.
+// Opus range decoder (RFC 6716 section 4.1), shared by SILK and CELT, matching libopus entdec.c
+// (BSD). reads past the end of the data give zeros, as in the reference.
 
 export struct AudioOpusRc {
   buf: uint8*;
@@ -16,15 +16,27 @@ export struct AudioOpusRc {
   error: int32;
 }
 
-/// Number of bits needed to hold x (0 for 0).
+/// number of bits needed to hold x (0 for 0).
 export fn audio_opus_ilog(x: uint32) -> int32 {
   if (x == 0) { return 0; }
   var n: int32 = 1;
   var v: uint32 = x;
-  if ((v >> 16) != 0) { n = n + 16; v = v >> 16; }
-  if ((v >> 8) != 0) { n = n + 8; v = v >> 8; }
-  if ((v >> 4) != 0) { n = n + 4; v = v >> 4; }
-  if ((v >> 2) != 0) { n = n + 2; v = v >> 2; }
+  if ((v >> 16) != 0) {
+    n = n + 16;
+    v = v >> 16;
+  }
+  if ((v >> 8) != 0) {
+    n = n + 8;
+    v = v >> 8;
+  }
+  if ((v >> 4) != 0) {
+    n = n + 4;
+    v = v >> 4;
+  }
+  if ((v >> 2) != 0) {
+    n = n + 2;
+    v = v >> 2;
+  }
   if ((v >> 1) != 0) { n = n + 1; }
   return n;
 }
@@ -74,7 +86,7 @@ export fn audio_opus_rc_init(d: AudioOpusRc*, buf: uint8*, n: int32) {
   rc_normalize(d);
 }
 
-/// The cumulative frequency of the next symbol, for a total of ft.
+/// the cumulative frequency of the next symbol, for a total of ft.
 export fn audio_opus_rc_decode(d: AudioOpusRc*, ft: uint32) -> uint32 {
   d->ext = d->rng / ft;
   var s: uint32 = d->val / d->ext;
@@ -95,11 +107,12 @@ export fn audio_opus_rc_decode_bin(d: AudioOpusRc*, bits: int32) -> uint32 {
 export fn audio_opus_rc_update(d: AudioOpusRc*, fl: uint32, fh: uint32, ft: uint32) {
   var s: uint32 = d->ext * (ft - fh);
   d->val = d->val - s;
-  if (fl > 0) { d->rng = d->ext * (fh - fl); } else { d->rng = d->rng - s; }
+  if (fl > 0) { d->rng = d->ext * (fh - fl); }
+  else { d->rng = d->rng - s; }
   rc_normalize(d);
 }
 
-/// One bit with probability 1/2^logp of being 1.
+/// one bit with probability 1/2^logp of being 1.
 export fn audio_opus_rc_bit_logp(d: AudioOpusRc*, logp: int32) -> int32 {
   var r: uint32 = d->rng;
   var dv: uint32 = d->val;
@@ -116,8 +129,8 @@ export fn audio_opus_rc_bit_logp(d: AudioOpusRc*, logp: int32) -> int32 {
   return ret;
 }
 
-/// A symbol from an "inverse" cumulative table with total 2^ftb.
-/// The table must end with 0.
+/// a symbol from an "inverse" cumulative table with total 2^ftb.
+/// the table must end with 0.
 export fn audio_opus_rc_icdf(d: AudioOpusRc*, icdf: uint8*, ftb: int32) -> int32 {
   var s: uint32 = d->rng;
   var dv: uint32 = d->val;
@@ -136,7 +149,7 @@ export fn audio_opus_rc_icdf(d: AudioOpusRc*, icdf: uint8*, ftb: int32) -> int32
   return ret;
 }
 
-/// Raw bits from the end of the frame (up to 25).
+/// raw bits from the end of the frame (up to 25).
 export fn audio_opus_rc_bits(d: AudioOpusRc*, bits: int32) -> uint32 {
   var window: uint32 = d->end_window;
   var avail: int32 = d->nend_bits;
@@ -156,7 +169,7 @@ export fn audio_opus_rc_bits(d: AudioOpusRc*, bits: int32) -> uint32 {
   return ret;
 }
 
-/// A uniform number in 0 .. ft-1 (ft > 1).
+/// a uniform number in 0 .. ft-1 (ft > 1).
 export fn audio_opus_rc_uint(d: AudioOpusRc*, fta: uint32) -> uint32 {
   if (fta <= 1) { return 0; }
   var ft: uint32 = fta - 1;
@@ -177,12 +190,12 @@ export fn audio_opus_rc_uint(d: AudioOpusRc*, fta: uint32) -> uint32 {
   return s2;
 }
 
-/// Bits used so far, rounded up.
+/// bits used so far, rounded up.
 export fn audio_opus_rc_tell(d: AudioOpusRc*) -> int32 {
   return d->nbits_total - audio_opus_ilog(d->rng);
 }
 
-/// Bits used so far in 1/8 bit units.
+/// bits used so far in 1/8 bit units.
 export fn audio_opus_rc_tell_frac(d: AudioOpusRc*) -> int32 {
   var nbits: int32 = d->nbits_total << 3;
   var l: int32 = audio_opus_ilog(d->rng);
@@ -196,7 +209,7 @@ export fn audio_opus_rc_tell_frac(d: AudioOpusRc*) -> int32 {
   return nbits - l;
 }
 
-/// The Laplace-distributed energy symbol of CELT (laplace.c).
+/// the Laplace-distributed energy symbol of CELT (laplace.c).
 export fn audio_opus_rc_laplace(d: AudioOpusRc*, fs0: uint32, decay: int32) -> int32 {
   var val: int32 = 0;
   var fs: uint32 = fs0;
@@ -219,7 +232,8 @@ export fn audio_opus_rc_laplace(d: AudioOpusRc*, fs0: uint32, decay: int32) -> i
       val = val + (int32)di;
       fl = fl + 2 * di;
     }
-    if (fm < fl + fs) { val = -val; } else { fl = fl + fs; }
+    if (fm < fl + fs) { val = -val; }
+    else { fl = fl + fs; }
   }
   var fh: uint32 = fl + fs;
   if (fh > 32768) { fh = 32768; }

@@ -1,5 +1,5 @@
-// WAV: RIFF/WAVE and RF64 (EBU Tech 3306), read and written, following the stream contract in codec/stream.mettle.
-// Reads PCM, float, A-law, mu-law, IMA and Microsoft ADPCM, and WAVE_FORMAT_EXTENSIBLE around any of them.
+// WAV: RIFF/WAVE and RF64 (EBU Tech 3306), read and written. reads PCM, float, A-law, mu-law, IMA
+// and Microsoft ADPCM, and WAVE_FORMAT_EXTENSIBLE around any of them.
 
 import "std/mem";
 import "../core/status";
@@ -40,7 +40,9 @@ fn wav_alaw(v: int32) -> int32 {
   var a: int32 = v ^ 0x55;
   var t: int32 = (a & 15) << 4;
   var seg: int32 = (a & 0x70) >> 4;
-  if (seg == 0) { t = t + 8; } else if (seg == 1) { t = t + 0x108; } else { t = (t + 0x108) << (seg - 1); }
+  if (seg == 0) { t = t + 8; }
+  else if (seg == 1) { t = t + 0x108; }
+  else { t = (t + 0x108) << (seg - 1); }
   if ((a & 0x80) != 0) { return t; }
   return -t;
 }
@@ -53,13 +55,17 @@ fn wav_mulaw(v: int32) -> int32 {
   return t - 0x84;
 }
 
-const IMA_STEP: int32[89] = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45,
-  50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371,
+const IMA_STEP: int32[89] = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37,
+    41, 45,
+  50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337,
+      371,
   408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066,
   2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493,
   10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767];
 const IMA_INDEX: int32[16] = [-1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8];
-const MS_ADAPT: int32[16] = [230, 230, 230, 230, 307, 409, 512, 614, 768, 614, 512, 409, 307, 230, 230, 230];
+const MS_ADAPT: int32[16] = [
+  230, 230, 230, 230, 307, 409, 512, 614, 768, 614, 512, 409, 307, 230, 230, 230
+];
 const MS_COEF: int32[14] = [256, 0, 512, -256, 0, 0, 192, 64, 240, 0, 460, -208, 392, -232];
 
 fn clamp16(v: int32) -> int32 {
@@ -68,7 +74,7 @@ fn clamp16(v: int32) -> int32 {
   return v;
 }
 
-// Decodes ADPCM block b into d->blk (spb frames of 16-bit values).
+// decodes ADPCM block b into d->blk (spb frames of 16-bit values).
 fn wav_adpcm_block(d: AudioWav*, b: int64) -> int32 {
   var ch: int32 = d->info.channels;
   var off: int64 = b * (int64)d->align;
@@ -103,7 +109,8 @@ fn wav_adpcm_block(d: AudioWav*, b: int64) -> int32 {
           if ((nib & 1) != 0) { diff = diff + (step >> 2); }
           if ((nib & 2) != 0) { diff = diff + (step >> 1); }
           if ((nib & 4) != 0) { diff = diff + step; }
-          if ((nib & 8) != 0) { pred[c] = clamp16(pred[c] - diff); } else { pred[c] = clamp16(pred[c] + diff); }
+          if ((nib & 8) != 0) { pred[c] = clamp16(pred[c] - diff); }
+          else { pred[c] = clamp16(pred[c] + diff); }
           idx[c] = idx[c] + IMA_INDEX[nib];
           if (idx[c] < 0) { idx[c] = 0; }
           if (idx[c] > 88) { idx[c] = 88; }
@@ -131,9 +138,18 @@ fn wav_adpcm_block(d: AudioWav*, b: int64) -> int32 {
     c1[c] = d->coef[pi * 2];
     c2[c] = d->coef[pi * 2 + 1];
   }
-  for c in 0..ch { delta[c] = (int32)(int16)((uint16)q[at] | ((uint16)q[at + 1] << 8)); at = at + 2; }
-  for c in 0..ch { s1[c] = (int32)(int16)((uint16)q[at] | ((uint16)q[at + 1] << 8)); at = at + 2; }
-  for c in 0..ch { s2[c] = (int32)(int16)((uint16)q[at] | ((uint16)q[at + 1] << 8)); at = at + 2; }
+  for c in 0..ch {
+    delta[c] = (int32)(int16)((uint16)q[at] | ((uint16)q[at + 1] << 8));
+    at = at + 2;
+  }
+  for c in 0..ch {
+    s1[c] = (int32)(int16)((uint16)q[at] | ((uint16)q[at + 1] << 8));
+    at = at + 2;
+  }
+  for c in 0..ch {
+    s2[c] = (int32)(int16)((uint16)q[at] | ((uint16)q[at + 1] << 8));
+    at = at + 2;
+  }
   for c in 0..ch {
     o[c] = s2[c];
     if (spb > 1) { o[ch + c] = s1[c]; }
@@ -161,7 +177,7 @@ fn wav_adpcm_block(d: AudioWav*, b: int64) -> int32 {
   return AUDIO_OK;
 }
 
-/// Reads the headers of a WAV file in memory.
+/// reads the headers of a WAV file in memory.
 export fn audio_wav_open(d: AudioWav*, p: uint8*, n: int64) -> int32 {
   memset(d, 0, sizeof(AudioWav));
   d->blk_no = -1;
@@ -236,7 +252,9 @@ export fn audio_wav_open(d: AudioWav*, p: uint8*, n: int64) -> int32 {
     if (r.bad) { return AUDIO_E_TRUNC; }
   }
   if (!have_fmt || d->data == 0) { return AUDIO_E_DATA; }
-  if (ch < 1 || ch > AUDIO_MAX_CHANNELS || rate < 1 || rate > 1000000 || d->align < 1) { return AUDIO_E_UNSUPPORTED; }
+  if (ch < 1 || ch > AUDIO_MAX_CHANNELS || rate < 1 || rate > 1000000 || d->align < 1) {
+    return AUDIO_E_UNSUPPORTED;
+  }
   d->info.channels = ch;
   d->info.rate = (int32)rate;
   d->info.bits = valid;
@@ -245,7 +263,9 @@ export fn audio_wav_open(d: AudioWav*, p: uint8*, n: int64) -> int32 {
     if (bits < 8 || bits > 32 || (bits & 7) != 0) { return AUDIO_E_UNSUPPORTED; }
     d->ssize = bits / 8;
     d->info.fmt = AUDIO_S32;
-    if (bits == 8) { d->info.fmt = AUDIO_U8; } else if (bits == 16) { d->info.fmt = AUDIO_S16; } else if (bits == 24) { d->info.fmt = AUDIO_S24; }
+    if (bits == 8) { d->info.fmt = AUDIO_U8; }
+    else if (bits == 16) { d->info.fmt = AUDIO_S16; }
+    else if (bits == 24) { d->info.fmt = AUDIO_S24; }
     if (valid < 1 || valid > bits) { d->info.bits = bits; }
   } else if (t == WAV_FLOAT) {
     if (bits != 32 && bits != 64) { return AUDIO_E_UNSUPPORTED; }
@@ -291,11 +311,14 @@ export fn audio_wav_open(d: AudioWav*, p: uint8*, n: int64) -> int32 {
   var fb: int64 = (int64)WAV_BLOCK * (int64)ch * 4;
   if (d->info.fmt == AUDIO_F32 || d->info.fmt == AUDIO_F64) { d->out = (float32*)malloc(fb); }
   else { d->outi = (int32*)malloc(fb); }
-  if (d->out == 0 && d->outi == 0) { audio_wav_close(d); return AUDIO_E_MEM; }
+  if (d->out == 0 && d->outi == 0) {
+    audio_wav_close(d);
+    return AUDIO_E_MEM;
+  }
   return AUDIO_OK;
 }
 
-/// Decodes the next block of up to 1024 frames.
+/// decodes the next block of up to 1024 frames.
 export fn audio_wav_next(d: AudioWav*) -> int32 {
   d->out_frames = 0;
   if (d->pos >= d->info.frames) { return AUDIO_END; }
@@ -363,12 +386,15 @@ export fn audio_wav_close(d: AudioWav*) {
   d->blk = (int32*)0;
 }
 
-/// Decodes a whole WAV file into pcm in the file's own sample format
+/// decodes a whole WAV file into pcm in the file's own sample format
 /// (A-law, mu-law and ADPCM become AUDIO_S16).
 export fn audio_wav_decode(p: uint8*, n: int64, pcm: AudioPcm*) -> int32 {
   var d: AudioWav;
   var rc: int32 = audio_wav_open(&d, p, n);
-  if (rc != AUDIO_OK) { audio_wav_close(&d); return rc; }
+  if (rc != AUDIO_OK) {
+    audio_wav_close(&d);
+    return rc;
+  }
   defer audio_wav_close(&d);
   rc = audio_pcm_alloc(pcm, d.info.frames, d.info.channels, d.info.rate, d.info.fmt);
   if (rc != AUDIO_OK) { return rc; }
@@ -384,18 +410,26 @@ export fn audio_wav_decode(p: uint8*, n: int64, pcm: AudioPcm*) -> int32 {
   while (true) {
     rc = audio_wav_next(&d);
     if (rc != AUDIO_OK) { break; }
-    audio_convert_samples((uint8*)d.outi, AUDIO_S32, pcm->data + at * fs, pcm->fmt, (int64)d.out_frames * (int64)d.info.channels);
+    audio_convert_samples(
+      (uint8*)d.outi,
+      AUDIO_S32,
+      pcm->data + at * fs,
+      pcm->fmt,
+      (int64)d.out_frames * (int64)d.info.channels
+    );
     at = at + (int64)d.out_frames;
   }
   pcm->frames = at;
   return AUDIO_OK;
 }
 
-/// Writes pcm as a WAV file. U8, S16, S24 and S32 become PCM; F32 and F64
+/// writes pcm as a WAV file. U8, S16, S24 and S32 become PCM. F32 and F64
 /// become IEEE float.
 export fn audio_wav_encode(pcm: AudioPcm*, out: AudioBuf*) -> int32 {
   var ss: int64 = (int64)audio_fmt_size(pcm->fmt);
-  if (ss == 0 || pcm->channels < 1 || pcm->channels > AUDIO_MAX_CHANNELS || pcm->rate < 1) { return AUDIO_E_ARG; }
+  if (ss == 0 || pcm->channels < 1 || pcm->channels > AUDIO_MAX_CHANNELS || pcm->rate < 1) {
+    return AUDIO_E_ARG;
+  }
   if (pcm->data == 0 && pcm->frames > 0) { return AUDIO_E_ARG; }
   var ch: int64 = (int64)pcm->channels;
   var bytes: int64 = pcm->frames * ss * ch;
@@ -409,8 +443,14 @@ export fn audio_wav_encode(pcm: AudioPcm*, out: AudioBuf*) -> int32 {
   var rc: int32 = audio_buf_reserve(out, bytes + 120);
   if (rc != AUDIO_OK) { return rc; }
   var start: int64 = out->len;
-  if (big) { audio_buf_str(out, "RF64"); audio_buf_u32le(out, 0xFFFFFFFF); }
-  else { audio_buf_str(out, "RIFF"); audio_buf_u32le(out, 0); }
+  if (big) {
+    audio_buf_str(out, "RF64");
+    audio_buf_u32le(out, 0xFFFFFFFF);
+  }
+  else {
+    audio_buf_str(out, "RIFF");
+    audio_buf_u32le(out, 0);
+  }
   audio_buf_str(out, "WAVE");
   if (big) {
     audio_buf_str(out, "ds64");
@@ -424,7 +464,8 @@ export fn audio_wav_encode(pcm: AudioPcm*, out: AudioBuf*) -> int32 {
   audio_buf_u32le(out, fmt_len);
   var tag: int64 = 1;
   if (isf) { tag = 3; }
-  if (ext) { audio_buf_u16le(out, WAV_EXT); } else { audio_buf_u16le(out, tag); }
+  if (ext) { audio_buf_u16le(out, WAV_EXT); }
+  else { audio_buf_u16le(out, tag); }
   audio_buf_u16le(out, ch);
   audio_buf_u32le(out, (int64)pcm->rate);
   audio_buf_u32le(out, (int64)pcm->rate * ss * ch);
@@ -438,7 +479,9 @@ export fn audio_wav_encode(pcm: AudioPcm*, out: AudioBuf*) -> int32 {
     audio_buf_u32le(out, mask);
     // KSDATAFORMAT_SUBTYPE_PCM / IEEE_FLOAT: tag then 00000000-0010-8000-00AA00389B71
     audio_buf_u16le(out, tag);
-    var g: uint8[14] = [0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71];
+    var g: uint8[14] = [
+      0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71
+    ];
     audio_buf_append(out, &g[0], 14);
   }
   if (isf) {
@@ -449,7 +492,8 @@ export fn audio_wav_encode(pcm: AudioPcm*, out: AudioBuf*) -> int32 {
     audio_buf_u32le(out, fr);
   }
   audio_buf_str(out, "data");
-  if (big) { audio_buf_u32le(out, 0xFFFFFFFF); } else { audio_buf_u32le(out, bytes); }
+  if (big) { audio_buf_u32le(out, 0xFFFFFFFF); }
+  else { audio_buf_u32le(out, bytes); }
   rc = audio_buf_append(out, pcm->data, bytes);
   if (rc != AUDIO_OK) { return rc; }
   if ((bytes & 1) != 0) { audio_buf_push(out, 0); }

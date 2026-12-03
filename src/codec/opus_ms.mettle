@@ -1,4 +1,5 @@
-// Opus multistream packets (RFC 7845 section 5.1.1): several Opus streams, the first `ncoupled` stereo, in one packet, and a table mapping decoded channels to output channels.
+// Opus multistream packets (RFC 7845 section 5.1.1): several Opus streams, the first `ncoupled`
+// stereo, in one packet, and a table mapping decoded channels to output channels.
 
 import "std/mem";
 import "../core/status";
@@ -22,8 +23,14 @@ export fn audio_opus_ms_free(m: AudioOpusMs*) {
   m->buf = (float32*)0;
 }
 
-/// Sets up the decoders. mapping holds `channels` entries.
-export fn audio_opus_ms_init(m: AudioOpusMs*, channels: int32, nstreams: int32, ncoupled: int32, mapping: uint8*) -> int32 {
+/// sets up the decoders. mapping holds `channels` entries.
+export fn audio_opus_ms_init(
+  m: AudioOpusMs*,
+  channels: int32,
+  nstreams: int32,
+  ncoupled: int32,
+  mapping: uint8*
+) -> int32 {
   audio_opus_ms_free(m);
   if (channels < 1 || channels > 8) { return AUDIO_E_UNSUPPORTED; }
   if (nstreams < 1 || ncoupled < 0 || ncoupled > nstreams) { return AUDIO_E_DATA; }
@@ -38,7 +45,10 @@ export fn audio_opus_ms_init(m: AudioOpusMs*, channels: int32, nstreams: int32, 
   m->ncoupled = ncoupled;
   m->decs = (AudioOpusDec*)calloc((int64)nstreams, sizeof(AudioOpusDec));
   m->buf = (float32*)calloc(5760 * 2, 4);
-  if (m->decs == 0 || m->buf == 0) { audio_opus_ms_free(m); return AUDIO_E_MEM; }
+  if (m->decs == 0 || m->buf == 0) {
+    audio_opus_ms_free(m);
+    return AUDIO_E_MEM;
+  }
   for s in 0..nstreams {
     var ch: int32 = 1;
     if (s < ncoupled) { ch = 2; }
@@ -52,9 +62,16 @@ export fn audio_opus_ms_reset(m: AudioOpusMs*) {
   for s in 0..m->nstreams { audio_opus_dec_reset(&m->decs[s]); }
 }
 
-// Copies channel `sc` of the stream output (stride st) to every output
+// copies channel `sc` of the stream output (stride st) to every output
 // channel mapped to stream channel `idx`.
-fn ms_scatter(m: AudioOpusMs*, pcm: float32*, idx: int32, src: float32*, stride: int32, frames: int32) {
+fn ms_scatter(
+  m: AudioOpusMs*,
+  pcm: float32*,
+  idx: int32,
+  src: float32*,
+  stride: int32,
+  frames: int32
+) {
   var nch: int32 = m->channels;
   for c in 0..nch {
     if ((int32)m->mapping[c] == idx) {
@@ -63,10 +80,15 @@ fn ms_scatter(m: AudioOpusMs*, pcm: float32*, idx: int32, src: float32*, stride:
   }
 }
 
-/// Decodes one multistream packet into pcm (interleaved, m->channels,
-/// room for 5760 frames). Returns frames or < 0. data == 0 conceals
-/// `lost_frames` frames.
-export fn audio_opus_ms_decode(m: AudioOpusMs*, data: uint8*, len0: int32, pcm: float32*, lost_frames: int32) -> int32 {
+/// decodes one multistream packet into pcm (room for 5760 frames). returns frames or < 0. data == 0
+/// conceals `lost_frames` frames.
+export fn audio_opus_ms_decode(
+  m: AudioOpusMs*,
+  data: uint8*,
+  len0: int32,
+  pcm: float32*,
+  lost_frames: int32
+) -> int32 {
   if (m->decs == 0) { return AUDIO_E_ARG; }
   var nch: int32 = m->channels;
   var p: uint8* = data;

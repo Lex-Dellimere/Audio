@@ -1,4 +1,4 @@
-// Project file for audio; `mbuild help` lists its commands.
+// project file for audio, `mbuild help` lists its commands.
 import "mbuild/api";
 
 fn project() {
@@ -41,8 +41,7 @@ fn cmd_bench(a: MbArgs*) -> int32 {
   if (rc != 0) { return rc; }
   rc = mb_sh("\"$MBUILD_EXE\" run -r bench");
   if (rc != 0) { return rc; }
-  return mb_sh("for f in long.flac long.mp3 long.ogg long.opus; do printf 'ffmpeg %s: ' $f; " +
-    "ffmpeg -hide_banner -benchmark -threads 1 -i " + d + "/$f -f null - 2>&1 | grep -o 'rtime=[0-9.]*s'; done");
+  return mb_sh("for f in long.flac long.mp3 long.ogg long.opus; do printf 'ffmpeg %s: ' $f; " + "ffmpeg -hide_banner -benchmark -threads 1 -i " + d + "/$f -f null - 2>&1 | grep -o 'rtime=[0-9.]*s'; done");
 }
 
 // testdata: remake the test files in tests/data (needs ffmpeg).
@@ -59,4 +58,3 @@ fn cmd_fuzz(a: MbArgs*) -> int32 {
   if (rc != 0) { return rc; }
   return mb_sh(".mbuild/test-bins/linux/safe/fuzz " + n);
 }
-

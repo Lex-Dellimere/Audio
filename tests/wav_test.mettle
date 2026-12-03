@@ -1,17 +1,21 @@
-// WAV: every sample format against the 16-bit file, G.711 and ADPCM bit exact against ffmpeg, write/read round trips.
+// WAV: every sample format against the 16-bit file, G.711 and ADPCM bit exact against ffmpeg,
+// write/read round trips.
 import "audio/audio";
 import "std/mem";
 import "tutil";
 
 fn load(path: string, pcm: AudioPcm*) -> int32 {
   var b: AudioBuf;
-  if (audio_file_read(path, &b) != AUDIO_OK) { println("missing {path}"); return -1; }
+  if (audio_file_read(path, &b) != AUDIO_OK) {
+    println("missing {path}");
+    return -1;
+  }
   var rc: int32 = audio_wav_decode(b.data, b.len, pcm);
   audio_buf_free(&b);
   return rc;
 }
 
-// Largest difference between two blocks, both converted to float.
+// largest difference between two blocks, both converted to float.
 fn max_diff(a: AudioPcm*, b: AudioPcm*) -> float64 {
   if (a->frames != b->frames || a->channels != b->channels) { return 99.0; }
   var n: int64 = a->frames * (int64)a->channels;
@@ -60,7 +64,10 @@ fn exact(name: string, tol: int64) {
   t_eq(name + " open", (int64)rc, 0);
   if (rc != 0) { return; }
   var r: AudioBuf;
-  if (audio_file_read(t_join3("tests/data/wav/", name, ".s16"), &r) != AUDIO_OK) { t_ok(name + " ref", false); return; }
+  if (audio_file_read(t_join3("tests/data/wav/", name, ".s16"), &r) != AUDIO_OK) {
+    t_ok(name + " ref", false);
+    return;
+  }
   var n: int64 = p.frames * (int64)p.channels;
   t_ok(name + " samples", r.len / 2 >= n);
   var bad: int64 = 0;
@@ -72,7 +79,10 @@ fn exact(name: string, tol: int64) {
   for i in 0..m {
     var dd: int64 = (int64)q[i] - (int64)w[i];
     if (dd < 0) { dd = -dd; }
-    if (dd > tol) { bad = bad + 1; if (first < 0) { first = i; } }
+    if (dd > tol) {
+      bad = bad + 1;
+      if (first < 0) { first = i; }
+    }
   }
   t_eq(name + " mismatches (first {first})", bad, 0);
   audio_buf_free(&r);
@@ -88,10 +98,14 @@ fn roundtrip() {
       var bytes: int64 = 37 * audio_pcm_frame_size(&p);
       for i in 0..bytes { p.data[i] = (uint8)(t_rand() >> 56); }
       if (fmts[k] == AUDIO_F32) {
-        for i in 0..37 * (int64)ch { ((float32*)p.data)[i] = (float32)((float64)(t_rand() % 2000) / 1000.0 - 1.0); }
+        for i in 0..37 * (int64)ch {
+          ((float32*)p.data)[i] = (float32)((float64)(t_rand() % 2000) / 1000.0 - 1.0);
+        }
       }
       if (fmts[k] == AUDIO_F64) {
-        for i in 0..37 * (int64)ch { ((float64*)p.data)[i] = (float64)(t_rand() % 2000) / 1000.0 - 1.0; }
+        for i in 0..37 * (int64)ch {
+          ((float64*)p.data)[i] = (float64)(t_rand() % 2000) / 1000.0 - 1.0;
+        }
       }
       var out: AudioBuf;
       t_eq("encode", (int64)audio_wav_encode(&p, &out), 0);
@@ -135,7 +149,7 @@ fn main() -> int32 {
   formats();
   exact("alaw", 0);
   exact("mulaw", 0);
-  // IMA ADPCM: the IMA 1992 add-shifted-steps rule; ffmpeg multiplies
+  // IMA ADPCM: the IMA 1992 add-shifted-steps rule. ffmpeg multiplies
   // instead, which differs by a few steps of rounding
   exact("ima", 64);
   exact("msadpcm", 0);

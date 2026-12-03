@@ -1,5 +1,5 @@
 // FLAC encoder (RFC 9639) with the compression levels of libFLAC, 0 (fastest) to 8 (smallest).
-// Output is in the streamable subset with the MD5 of the samples and a seek table.
+// output is in the streamable subset with the MD5 of the samples and a seek table.
 
 import "std/mem";
 import "../core/amath";
@@ -17,7 +17,7 @@ struct FlacCfg {
   max_lpc: int32;
   max_po: int32;
   stereo: bool;
-  windows: int32;     // 1 tukey(0.5); 2 + partial_tukey(2); 3 + punchout_tukey(3)
+  windows: int32;     // 1 tukey(0.5), 2 + partial_tukey(2), 3 + punchout_tukey(3)
 }
 
 struct FlacPlan {
@@ -56,27 +56,57 @@ fn flac_cfg(level: int32) -> FlacCfg {
   c.stereo = true;
   c.windows = 1;
   switch (level) {
-    case 0: { c.block = 1152; c.max_lpc = 0; c.max_po = 3; c.stereo = false; }
-    case 1: { c.block = 1152; c.max_lpc = 0; c.max_po = 3; }
-    case 2: { c.block = 1152; c.max_lpc = 0; c.max_po = 3; }
-    case 3: { c.max_lpc = 6; c.max_po = 4; c.stereo = false; }
+    case 0: {
+      c.block = 1152;
+      c.max_lpc = 0;
+      c.max_po = 3;
+      c.stereo = false;
+    }
+    case 1: {
+      c.block = 1152;
+      c.max_lpc = 0;
+      c.max_po = 3;
+    }
+    case 2: {
+      c.block = 1152;
+      c.max_lpc = 0;
+      c.max_po = 3;
+    }
+    case 3: {
+      c.max_lpc = 6;
+      c.max_po = 4;
+      c.stereo = false;
+    }
     case 4: { c.max_po = 4; }
     case 5: { }
-    case 6: { c.max_po = 6; c.windows = 2; }
-    case 7: { c.max_lpc = 12; c.max_po = 6; c.windows = 2; }
-    default: { c.max_lpc = 12; c.max_po = 6; c.windows = 3; }
+    case 6: {
+      c.max_po = 6;
+      c.windows = 2;
+    }
+    case 7: {
+      c.max_lpc = 12;
+      c.max_po = 6;
+      c.windows = 2;
+    }
+    default: {
+      c.max_lpc = 12;
+      c.max_po = 6;
+      c.windows = 3;
+    }
   }
   return c;
 }
 
-// tukey(p) over [from, from+len) of a window of n samples; zero elsewhere.
+// tukey(p) over [from, from+len) of a window of n samples. zero elsewhere.
 fn fe_tukey(w: float64*, n: int32, from: int32, len: int32, p: float64) {
   for i in 0..n { w[i] = 0.0; }
   var t: int32 = (int32)(p * (float64)len / 2.0);
   for i in 0..len {
     var v: float64 = 1.0;
     if (t > 0 && i < t) { v = 0.5 - 0.5 * audio_cos(3.141592653589793 * (float64)i / (float64)t); }
-    else if (t > 0 && i >= len - t) { v = 0.5 - 0.5 * audio_cos(3.141592653589793 * (float64)(len - 1 - i) / (float64)t); }
+    else if (t > 0 && i >= len - t) {
+      v = 0.5 - 0.5 * audio_cos(3.141592653589793 * (float64)(len - 1 - i) / (float64)t);
+    }
     w[from + i] = v;
   }
 }
@@ -106,7 +136,7 @@ fn fe_windows(e: FlacEnc*, n: int32) {
   }
 }
 
-// Small loops in the shape the vectorizer takes (pointers, a count, an
+// small loops in the shape the vectorizer takes (pointers, a count, an
 // int64 counter from 0).
 fn fe_mac(a: int32*, b: int32*, c: int32, n: int64) {
   @simd for i: int64 in 0..n { a[i] = a[i] + c * b[i]; }
@@ -135,12 +165,15 @@ fn fe_sum_u(u: uint32*, n: int64) -> uint64 {
 fn ilog2(v: uint64) -> int32 {
   var r: int32 = 0;
   var x: uint64 = v;
-  while (x > 1) { x = x >> 1; r = r + 1; }
+  while (x > 1) {
+    x = x >> 1;
+    r = r + 1;
+  }
   return r;
 }
 
-// Best Rice coding of u[0 .. n) with the first `order` values left out.
-// Fills plan.po, plan.rp, plan.wide and returns the bits.
+// best Rice coding of u[0 .. n) with the first `order` values left out.
+// fills plan.po, plan.rp, plan.wide and returns the bits.
 fn fe_rice_plan(e: FlacEnc*, n: int32, order: int32, pl: FlacPlan*) -> int64 {
   var u: uint32* = e->u;
   var top: int32 = e->cfg.max_po;
@@ -174,17 +207,24 @@ fn fe_rice_plan(e: FlacEnc*, n: int32, order: int32, pl: FlacPlan*) -> int64 {
       var bb: int64 = cnt * (int64)(k + 1) + (int64)(sum >> (uint64)k);
       if (k > 0) {
         var c1: int64 = cnt * (int64)k + (int64)(sum >> (uint64)(k - 1));
-        if (c1 < bb) { bb = c1; bk = k - 1; }
+        if (c1 < bb) {
+          bb = c1;
+          bk = k - 1;
+        }
       }
       if (k < 30) {
         var c2: int64 = cnt * (int64)(k + 2) + (int64)(sum >> (uint64)(k + 1));
-        if (c2 < bb) { bb = c2; bk = k + 1; }
+        if (c2 < bb) {
+          bb = c2;
+          bk = k + 1;
+        }
       }
       if (bk >= 15) { wide = true; }
       rp[p] = bk;
       bits = bits + bb;
     }
-    if (wide) { bits = bits + 5 * (int64)np; } else { bits = bits + 4 * (int64)np; }
+    if (wide) { bits = bits + 5 * (int64)np; }
+    else { bits = bits + 4 * (int64)np; }
     if (best < 0 || bits < best) {
       best = bits;
       pl->po = po;
@@ -202,12 +242,16 @@ fn fe_fold(e: FlacEnc*, r: int32*, n: int32) {
   fe_fold_loop(e->u, r, (int64)n);
 }
 
-// The fixed order (0-4) with the smallest sum of absolute residuals; the
+// the fixed order (0-4) with the smallest sum of absolute residuals, the
 // sum goes to *sum.
 fn fe_best_fixed(x: int32*, n: int32, sum: uint64*) -> int32 {
   *sum = 0;
   if (n < 5) { return 0; }
-  var s0: int64 = 0; var s1: int64 = 0; var s2: int64 = 0; var s3: int64 = 0; var s4: int64 = 0;
+  var s0: int64 = 0;
+  var s1: int64 = 0;
+  var s2: int64 = 0;
+  var s3: int64 = 0;
+  var s4: int64 = 0;
   var a: int64 = (int64)x[3];
   var b: int64 = a - (int64)x[2];
   var c: int64 = b - ((int64)x[2] - (int64)x[1]);
@@ -218,7 +262,10 @@ fn fe_best_fixed(x: int32*, n: int32, sum: uint64*) -> int32 {
     var e2: int64 = e1 - b;
     var e3: int64 = e2 - c;
     var e4: int64 = e3 - d;
-    a = e0; b = e1; c = e2; d = e3;
+    a = e0;
+    b = e1;
+    c = e2;
+    d = e3;
     s0 = s0 + ((e0 ^ (e0 >> 63)) - (e0 >> 63));
     s1 = s1 + ((e1 ^ (e1 >> 63)) - (e1 >> 63));
     s2 = s2 + ((e2 ^ (e2 >> 63)) - (e2 >> 63));
@@ -227,15 +274,27 @@ fn fe_best_fixed(x: int32*, n: int32, sum: uint64*) -> int32 {
   }
   var bo: int32 = 0;
   var bs: int64 = s0;
-  if (s1 < bs) { bs = s1; bo = 1; }
-  if (s2 < bs) { bs = s2; bo = 2; }
-  if (s3 < bs) { bs = s3; bo = 3; }
-  if (s4 < bs) { bs = s4; bo = 4; }
+  if (s1 < bs) {
+    bs = s1;
+    bo = 1;
+  }
+  if (s2 < bs) {
+    bs = s2;
+    bo = 2;
+  }
+  if (s3 < bs) {
+    bs = s3;
+    bo = 3;
+  }
+  if (s4 < bs) {
+    bs = s4;
+    bo = 4;
+  }
   *sum = (uint64)bs;
   return bo;
 }
 
-// Rough bits for a channel from its best fixed residual (to pick the
+// rough bits for a channel from its best fixed residual (to pick the
 // stereo coding without coding all four channels in full).
 fn fe_estimate(x: int32*, n: int32) -> uint64 {
   var s: uint64 = 0;
@@ -264,10 +323,17 @@ fn fe_fixed_res(x: int32*, n: int32, o: int32, r: int32*) {
   else { for i in 4..n { r[i] = x[i] - 4 * x[i - 1] + 6 * x[i - 2] - 4 * x[i - 3] + x[i - 4]; } }
 }
 
-// LPC residual into r. The precision is clamped so that bps + precision +
-// log2(order) fits 32 bits (as libFLAC does), so the sums fit in int32 and
-// each coefficient's pass over the block is a simple loop.
-fn fe_lpc_res(e: FlacEnc*, x: int32*, n: int32, o: int32, c: int32*, shift: int32, r: int32*) -> bool {
+// LPC residual into r. the precision is clamped so that bps + precision + log2(order) fits 32 bits,
+// as libFLAC does.
+fn fe_lpc_res(
+  e: FlacEnc*,
+  x: int32*,
+  n: int32,
+  o: int32,
+  c: int32*,
+  shift: int32,
+  r: int32*
+) -> bool {
   var acc: int32* = (int32*)e->u;
   for i in o..n { acc[i] = 0; }
   for j in 0..o {
@@ -285,8 +351,8 @@ fn fe_lpc_res(e: FlacEnc*, x: int32*, n: int32, o: int32, c: int32*, shift: int3
   return true;
 }
 
-// Quantizes LPC coefficients to `prec` bits (libFLAC's rule, with the
-// rounding error carried forward). Returns the shift, or -1.
+// quantizes LPC coefficients to `prec` bits (libFLAC's rule, with the
+// rounding error carried forward). returns the shift, or -1.
 fn fe_quant(lp: float64*, o: int32, prec: int32, q: int32*) -> int32 {
   var cmax: float64 = 0.0;
   for i in 0..o {
@@ -298,8 +364,14 @@ fn fe_quant(lp: float64*, o: int32, prec: int32, q: int32*) -> int32 {
   // floor(log2(cmax)) + 1 like frexp
   var l2: int32 = 0;
   var c: float64 = cmax;
-  while (c >= 1.0) { c = c / 2.0; l2 = l2 + 1; }
-  while (c < 0.5) { c = c * 2.0; l2 = l2 - 1; }
+  while (c >= 1.0) {
+    c = c / 2.0;
+    l2 = l2 + 1;
+  }
+  while (c < 0.5) {
+    c = c * 2.0;
+    l2 = l2 - 1;
+  }
   var shift: int32 = prec - 1 - l2;
   if (shift > 15) { shift = 15; }
   if (shift < 0) { return -1; }
@@ -310,7 +382,8 @@ fn fe_quant(lp: float64*, o: int32, prec: int32, q: int32*) -> int32 {
   for i in 0..o {
     err = err + lp[i] * scale;
     var v: int32 = 0;
-    if (err >= 0.0) { v = (int32)(err + 0.5); } else { v = (int32)(err - 0.5); }
+    if (err >= 0.0) { v = (int32)(err + 0.5); }
+    else { v = (int32)(err - 0.5); }
     if (v > qmax) { v = qmax; }
     if (v < qmin) { v = qmin; }
     err = err - (float64)v;
@@ -323,13 +396,18 @@ fn fe_copy_plan(dst: FlacPlan*, src: FlacPlan*) {
   memcpy(dst, src, sizeof(FlacPlan));
 }
 
-// Finds the smallest coding of x (n samples, bps bits). The residual of the
+// finds the smallest coding of x (n samples, bps bits). the residual of the
 // result is left in `keep`.
 fn fe_channel(e: FlacEnc*, x: int32*, n: int32, bps: int32, out: FlacPlan*, keep: int32*) {
   var trial: FlacPlan;
   memset(out, 0, sizeof(FlacPlan));
   var same: bool = true;
-  for i in 1..n { if (x[i] != x[0]) { same = false; break; } }
+  for i in 1..n {
+    if (x[i] != x[0]) {
+      same = false;
+      break;
+    }
+  }
   if (same) {
     out->kind = 0;
     out->bits = (int64)bps;
@@ -355,8 +433,12 @@ fn fe_channel(e: FlacEnc*, x: int32*, n: int32, bps: int32, out: FlacPlan*, keep
   if (maxl >= n) { maxl = n - 1; }
   if (maxl <= 0) { return; }
   var prec: int32 = 13;
-  if (n <= 192) { prec = 7; } else if (n <= 384) { prec = 8; } else if (n <= 576) { prec = 9; }
-  else if (n <= 1152) { prec = 10; } else if (n <= 2304) { prec = 11; } else if (n <= 4608) { prec = 12; }
+  if (n <= 192) { prec = 7; }
+  else if (n <= 384) { prec = 8; }
+  else if (n <= 576) { prec = 9; }
+  else if (n <= 1152) { prec = 10; }
+  else if (n <= 2304) { prec = 11; }
+  else if (n <= 4608) { prec = 12; }
   if (bps > 16) { prec = prec + 2; }
   if (prec > 15) { prec = 15; }
   var ac: float64[33];
@@ -404,7 +486,10 @@ fn fe_channel(e: FlacEnc*, x: int32*, n: int32, bps: int32, out: FlacPlan*, keep
         if (bpr < 0.0) { bpr = 0.0; }
       }
       var b: float64 = bpr * (float64)(n - (int32)o) + (float64)((int32)o * (prec + bps));
-      if (o == 1 || b < bestb) { bestb = b; bestk = (int32)o; }
+      if (o == 1 || b < bestb) {
+        bestb = b;
+        bestk = (int32)o;
+      }
     }
     var tries: int32[2] = [bestk, top];
     var ntry: int32 = 1;
@@ -433,13 +518,16 @@ fn fe_channel(e: FlacEnc*, x: int32*, n: int32, bps: int32, out: FlacPlan*, keep
   }
 }
 
-// Writes n Rice codes with parameter k. The bit accumulator is kept in
+// writes n Rice codes with parameter k. the bit accumulator is kept in
 // locals and the buffer room is made once, so the loop does no calls.
 fn fe_put_rice(w: AudioBitW*, r: int32*, n: int32, k: int32) {
   if (n <= 0) { return; }
   var b: AudioBuf* = w->out;
   // worst case for codes that fit one put: 32 bits each
-  if (audio_buf_reserve(b, (int64)n * 4 + 16) != AUDIO_OK) { w->err = AUDIO_E_MEM; return; }
+  if (audio_buf_reserve(b, (int64)n * 4 + 16) != AUDIO_OK) {
+    w->err = AUDIO_E_MEM;
+    return;
+  }
   var acc: uint64 = w->acc;
   var cnt: int32 = w->n;
   var mask: uint32 = (uint32)(((uint64)1 << k) - 1);
@@ -470,7 +558,10 @@ fn fe_put_rice(w: AudioBitW*, r: int32*, n: int32, k: int32) {
       w->n = cnt;
       audio_bitw_unary(w, q);
       audio_bitw_put(w, u, k);
-      if (audio_buf_reserve(b, (int64)(n - (int32)i) * 4 + 16) != AUDIO_OK) { w->err = AUDIO_E_MEM; return; }
+      if (audio_buf_reserve(b, (int64)(n - (int32)i) * 4 + 16) != AUDIO_OK) {
+        w->err = AUDIO_E_MEM;
+        return;
+      }
       q8 = b->data;
       len = b->len;
       acc = w->acc;
@@ -482,16 +573,30 @@ fn fe_put_rice(w: AudioBitW*, r: int32*, n: int32, k: int32) {
   w->n = cnt;
 }
 
-fn fe_write_sub(w: AudioBitW*, pl: FlacPlan*, x: int32*, r: int32*, n: int32, bps: int32, wasted: int32) {
+fn fe_write_sub(
+  w: AudioBitW*,
+  pl: FlacPlan*,
+  x: int32*,
+  r: int32*,
+  n: int32,
+  bps: int32,
+  wasted: int32
+) {
   var t: int32 = 1;
   if (pl->kind == 0) { t = 0; }
   else if (pl->kind == 2) { t = 8 + pl->order; }
   else if (pl->kind == 3) { t = 31 + pl->order; }
   audio_bitw_put(w, 0, 1);
   audio_bitw_put(w, (uint32)t, 6);
-  if (wasted > 0) { audio_bitw_put(w, 1, 1); audio_bitw_unary(w, (uint32)(wasted - 1)); }
+  if (wasted > 0) {
+    audio_bitw_put(w, 1, 1);
+    audio_bitw_unary(w, (uint32)(wasted - 1));
+  }
   else { audio_bitw_put(w, 0, 1); }
-  if (pl->kind == 0) { audio_bitw_sput(w, x[0], bps); return; }
+  if (pl->kind == 0) {
+    audio_bitw_sput(w, x[0], bps);
+    return;
+  }
   if (pl->kind == 1) {
     for i in 0..n { audio_bitw_sput(w, x[i], bps); }
     return;
@@ -503,7 +608,10 @@ fn fe_write_sub(w: AudioBitW*, pl: FlacPlan*, x: int32*, r: int32*, n: int32, bp
     for i in 0..pl->order { audio_bitw_sput(w, pl->coef[i], pl->prec); }
   }
   var pbits: int32 = 4;
-  if (pl->wide) { audio_bitw_put(w, 1, 2); pbits = 5; } else { audio_bitw_put(w, 0, 2); }
+  if (pl->wide) {
+    audio_bitw_put(w, 1, 2);
+    pbits = 5;
+  } else { audio_bitw_put(w, 0, 2); }
   audio_bitw_put(w, (uint32)pl->po, 4);
   var np: int32 = 1 << pl->po;
   var per: int32 = n >> pl->po;
@@ -517,20 +625,26 @@ fn fe_write_sub(w: AudioBitW*, pl: FlacPlan*, x: int32*, r: int32*, n: int32, bp
   }
 }
 
-// Removes the wasted low zero bits of a channel into dst; returns how many.
+// removes the wasted low zero bits of a channel into dst. returns how many.
 fn fe_wasted(x: int32*, n: int32, dst: int32*) -> int32 {
   var o: int32 = 0;
   for i in 0..n { o = o | x[i]; }
   var k: int32 = 0;
   if (o != 0) {
-    while ((o & 1) == 0) { o = o >> 1; k = k + 1; }
+    while ((o & 1) == 0) {
+      o = o >> 1;
+      k = k + 1;
+    }
   }
   for i in 0..n { dst[i] = x[i] >> k; }
   return k;
 }
 
 fn fe_utf8(w: AudioBitW*, v: int64) {
-  if (v < 0x80) { audio_bitw_put(w, (uint32)v, 8); return; }
+  if (v < 0x80) {
+    audio_bitw_put(w, (uint32)v, 8);
+    return;
+  }
   var bytes: int32 = 2;
   while (bytes < 7 && v >= ((int64)1 << (5 * bytes + 1))) { bytes = bytes + 1; }
   var lead: uint32 = (uint32)((0xFF00 >> bytes) & 0xFF);
@@ -576,7 +690,7 @@ fn fe_bps_code(bps: int32) -> int32 {
   return 0;
 }
 
-// Codes one frame of n samples per channel (in e->sm) as frame number fno.
+// codes one frame of n samples per channel (in e->sm) as frame number fno.
 fn fe_frame(e: FlacEnc*, out: AudioBuf*, fno: int64, n: int32, rate: int32) -> int32 {
   var start: int64 = out->len;
   var w: AudioBitW;
@@ -609,9 +723,24 @@ fn fe_frame(e: FlacEnc*, out: AudioBuf*, fno: int64, n: int32, rate: int32) -> i
     for c in 0..4 { est[c] = fe_estimate(e->sm[c], n); }
     assign = 1;
     var best: uint64 = est[0] + est[1];
-    if (est[0] + est[3] < best) { best = est[0] + est[3]; assign = 8; order[0] = 0; order[1] = 3; }
-    if (est[1] + est[3] < best) { best = est[1] + est[3]; assign = 9; order[0] = 3; order[1] = 1; }
-    if (est[2] + est[3] < best) { best = est[2] + est[3]; assign = 10; order[0] = 2; order[1] = 3; }
+    if (est[0] + est[3] < best) {
+      best = est[0] + est[3];
+      assign = 8;
+      order[0] = 0;
+      order[1] = 3;
+    }
+    if (est[1] + est[3] < best) {
+      best = est[1] + est[3];
+      assign = 9;
+      order[0] = 3;
+      order[1] = 1;
+    }
+    if (est[2] + est[3] < best) {
+      best = est[2] + est[3];
+      assign = 10;
+      order[0] = 2;
+      order[1] = 3;
+    }
     for c in 0..4 { use[c] = c == order[0] || c == order[1]; }
   }
   for c in 0..cand {
@@ -630,16 +759,40 @@ fn fe_frame(e: FlacEnc*, out: AudioBuf*, fno: int64, n: int32, rate: int32) -> i
     var ms: int64 = plans[2].bits + plans[3].bits;
     assign = 1;
     var best: int64 = lr;
-    if (ls < best) { best = ls; assign = 8; order[0] = 0; order[1] = 3; }
-    if (rs < best) { best = rs; assign = 9; order[0] = 3; order[1] = 1; }
-    if (ms < best) { best = ms; assign = 10; order[0] = 2; order[1] = 3; }
+    if (ls < best) {
+      best = ls;
+      assign = 8;
+      order[0] = 0;
+      order[1] = 3;
+    }
+    if (rs < best) {
+      best = rs;
+      assign = 9;
+      order[0] = 3;
+      order[1] = 1;
+    }
+    if (ms < best) {
+      best = ms;
+      assign = 10;
+      order[0] = 2;
+      order[1] = 3;
+    }
   }
   audio_bitw_put(&w, 0xFFF8, 16);
   var bsc: int32 = 7;
   if (n == 192) { bsc = 1; }
-  else if (n == 576) { bsc = 2; } else if (n == 1152) { bsc = 3; } else if (n == 2304) { bsc = 4; } else if (n == 4608) { bsc = 5; }
-  else if (n == 256) { bsc = 8; } else if (n == 512) { bsc = 9; } else if (n == 1024) { bsc = 10; } else if (n == 2048) { bsc = 11; }
-  else if (n == 4096) { bsc = 12; } else if (n == 8192) { bsc = 13; } else if (n == 16384) { bsc = 14; } else if (n == 32768) { bsc = 15; }
+  else if (n == 576) { bsc = 2; }
+  else if (n == 1152) { bsc = 3; }
+  else if (n == 2304) { bsc = 4; }
+  else if (n == 4608) { bsc = 5; }
+  else if (n == 256) { bsc = 8; }
+  else if (n == 512) { bsc = 9; }
+  else if (n == 1024) { bsc = 10; }
+  else if (n == 2048) { bsc = 11; }
+  else if (n == 4096) { bsc = 12; }
+  else if (n == 8192) { bsc = 13; }
+  else if (n == 16384) { bsc = 14; }
+  else if (n == 32768) { bsc = 15; }
   else if (n <= 256) { bsc = 6; }
   var rcode: int32 = fe_rate_code(rate);
   audio_bitw_put(&w, (uint32)bsc, 4);
@@ -676,13 +829,14 @@ fn fe_frame(e: FlacEnc*, out: AudioBuf*, fno: int64, n: int32, rate: int32) -> i
   return AUDIO_OK;
 }
 
-/// Encodes pcm (U8, S16, S24 or S32; pcm.bits from 4 to 32 says how many
-/// bits are real) as a FLAC file. Level 0 is fastest, 8 smallest; 5 is the
-/// usual choice.
+/// encodes pcm (U8, S16, S24 or S32, pcm.bits 4 to 32) as a FLAC file. level 0 is fastest, 8
+/// smallest, 5 the usual choice.
 export fn audio_flac_encode(pcm: AudioPcm*, level: int32, out: AudioBuf*) -> int32 {
   var ss: int32 = audio_fmt_size(pcm->fmt);
   if (pcm->fmt == AUDIO_F32 || pcm->fmt == AUDIO_F64 || ss == 0) { return AUDIO_E_ARG; }
-  if (pcm->channels < 1 || pcm->channels > 8 || pcm->rate < 1 || pcm->rate > 1048575) { return AUDIO_E_ARG; }
+  if (pcm->channels < 1 || pcm->channels > 8 || pcm->rate < 1 || pcm->rate > 1048575) {
+    return AUDIO_E_ARG;
+  }
   if (pcm->data == 0 && pcm->frames > 0) { return AUDIO_E_ARG; }
   var bps: int32 = ss * 8;
   if (pcm->bits >= 4 && pcm->bits < bps) { bps = pcm->bits; }
@@ -699,7 +853,9 @@ export fn audio_flac_encode(pcm: AudioPcm*, level: int32, out: AudioBuf*) -> int
   e.u = (uint32*)malloc(bl * 4);
   e.sums = (uint64*)malloc(256 * 8);
   e.wsm = (int32*)malloc(bl * 4 * 4);
-  if (e.win == 0 || e.wtmp == 0 || e.res == 0 || e.u == 0 || e.sums == 0 || e.wsm == 0) { ok = false; }
+  if (e.win == 0 || e.wtmp == 0 || e.res == 0 || e.u == 0 || e.sums == 0 || e.wsm == 0) {
+    ok = false;
+  }
   for c in 0..4 {
     e.best[c] = (int32*)malloc(bl * 4);
     if (e.best[c] == 0) { ok = false; }
@@ -708,7 +864,8 @@ export fn audio_flac_encode(pcm: AudioPcm*, level: int32, out: AudioBuf*) -> int
     if (c < 4 || c < pcm->channels) {
       var q: int32* = (int32*)malloc(bl * 4);
       if (q == 0) { ok = false; }
-      if (c < 4) { e.sm[c] = q; } else { free(q); }
+      if (c < 4) { e.sm[c] = q; }
+      else { free(q); }
     }
   }
   var chans: int32*[8];
@@ -725,7 +882,9 @@ export fn audio_flac_encode(pcm: AudioPcm*, level: int32, out: AudioBuf*) -> int
   // metadata: STREAMINFO, SEEKTABLE (a point every 10 s), VORBIS_COMMENT
   var start: int64 = out->len;
   var npts: int64 = 0;
-  if (pcm->frames > 0) { npts = (pcm->frames + (int64)pcm->rate * 10 - 1) / ((int64)pcm->rate * 10); }
+  if (pcm->frames > 0) {
+    npts = (pcm->frames + (int64)pcm->rate * 10 - 1) / ((int64)pcm->rate * 10);
+  }
   if (npts > 65536) { npts = 65536; }
   var vendor: string = "Mettle audio";
   if (rc == AUDIO_OK) {
@@ -775,8 +934,13 @@ export fn audio_flac_encode(pcm: AudioPcm*, level: int32, out: AudioBuf*) -> int
           var q: uint8* = src + ((int64)i * nc + (int64)c) * (int64)ss;
           var v: int32 = 0;
           if (ss == 1) { v = (int32)q[0] - 128; }
-          else if (ss == 3) { v = ((int32)(((uint32)q[0] << 8) | ((uint32)q[1] << 16) | ((uint32)q[2] << 24))) >> 8; }
-          else { v = (int32)((uint32)q[0] | ((uint32)q[1] << 8) | ((uint32)q[2] << 16) | ((uint32)q[3] << 24)); }
+          else if (ss == 3) {
+            v = ((int32)(((uint32)q[0] << 8) | ((uint32)q[1] << 16) | ((uint32)q[2] << 24))) >> 8;
+          }
+          else {
+            v = (int32)((uint32)q[0] | ((uint32)q[1] << 8) | ((uint32)q[2] << 16) |
+                ((uint32)q[3] << 24));
+          }
           chans[c][i] = v >> sh;
         }
       }
@@ -789,8 +953,14 @@ export fn audio_flac_encode(pcm: AudioPcm*, level: int32, out: AudioBuf*) -> int
       for i in 0..n {
         for c in 0..pcm->channels {
           var v: int32 = chans[c][i];
-          for j in 0..bytes { tmp[t] = (uint8)(v >> (8 * (int32)j)); t = t + 1; }
-          if (t > 240) { audio_md5_add(&md, &tmp[0], t); t = 0; }
+          for j in 0..bytes {
+            tmp[t] = (uint8)(v >> (8 * (int32)j));
+            t = t + 1;
+          }
+          if (t > 240) {
+            audio_md5_add(&md, &tmp[0], t);
+            t = 0;
+          }
         }
       }
       audio_md5_add(&md, &tmp[0], t);
@@ -825,13 +995,23 @@ export fn audio_flac_encode(pcm: AudioPcm*, level: int32, out: AudioBuf*) -> int
     }
     var q: uint8* = out->data + start + 8;
     var bs: int64 = (int64)e.cfg.block;
-    if (pcm->frames < bs) { bs = pcm->frames; if (bs < 16) { bs = 16; } }
-    q[0] = (uint8)(bs >> 8); q[1] = (uint8)bs;
-    q[2] = (uint8)(bs >> 8); q[3] = (uint8)bs;
+    if (pcm->frames < bs) {
+      bs = pcm->frames;
+      if (bs < 16) { bs = 16; }
+    }
+    q[0] = (uint8)(bs >> 8);
+    q[1] = (uint8)bs;
+    q[2] = (uint8)(bs >> 8);
+    q[3] = (uint8)bs;
     if (minf < 0) { minf = 0; }
-    q[4] = (uint8)(minf >> 16); q[5] = (uint8)(minf >> 8); q[6] = (uint8)minf;
-    q[7] = (uint8)(maxf >> 16); q[8] = (uint8)(maxf >> 8); q[9] = (uint8)maxf;
-    var a: int64 = ((int64)pcm->rate << 44) | ((int64)(pcm->channels - 1) << 41) | ((int64)(bps - 1) << 36) | (pcm->frames & 0xFFFFFFFFF);
+    q[4] = (uint8)(minf >> 16);
+    q[5] = (uint8)(minf >> 8);
+    q[6] = (uint8)minf;
+    q[7] = (uint8)(maxf >> 16);
+    q[8] = (uint8)(maxf >> 8);
+    q[9] = (uint8)maxf;
+    var a: int64 = ((int64)pcm->rate << 44) | ((int64)(pcm->channels - 1) << 41) |
+        ((int64)(bps - 1) << 36) | (pcm->frames & 0xFFFFFFFFF);
     for i in 0..8 { q[10 + i] = (uint8)((a >> (56 - 8 * (int32)i)) & 255); }
     var dg: uint8[16];
     audio_md5_end(&md, &dg[0]);
@@ -851,8 +1031,15 @@ export fn audio_flac_encode(pcm: AudioPcm*, level: int32, out: AudioBuf*) -> int
   return rc;
 }
 
-// A frame of more than four channels: each is coded alone.
-fn fe_frame_many(e: FlacEnc*, out: AudioBuf*, fno: int64, n: int32, rate: int32, chans: int32**) -> int32 {
+// a frame of more than four channels: each is coded alone.
+fn fe_frame_many(
+  e: FlacEnc*,
+  out: AudioBuf*,
+  fno: int64,
+  n: int32,
+  rate: int32,
+  chans: int32**
+) -> int32 {
   // fe_frame works on e->sm[0..ch), so all channels are coded through slot 0 here.
   var start: int64 = out->len;
   var w: AudioBitW;
@@ -860,7 +1047,9 @@ fn fe_frame_many(e: FlacEnc*, out: AudioBuf*, fno: int64, n: int32, rate: int32,
   var bps: int32 = e->bps;
   audio_bitw_put(&w, 0xFFF8, 16);
   var bsc: int32 = 7;
-  if (n == 4096) { bsc = 12; } else if (n == 1152) { bsc = 3; } else if (n <= 256) { bsc = 6; }
+  if (n == 4096) { bsc = 12; }
+  else if (n == 1152) { bsc = 3; }
+  else if (n <= 256) { bsc = 6; }
   var rcode: int32 = fe_rate_code(rate);
   audio_bitw_put(&w, (uint32)bsc, 4);
   audio_bitw_put(&w, (uint32)rcode, 4);

@@ -5,7 +5,10 @@ import "tutil";
 
 fn one(name: string) {
   var b: AudioBuf;
-  if (audio_file_read(t_join3("tests/data/flac/", name, ".flac"), &b) != AUDIO_OK) { t_ok("read " + name, false); return; }
+  if (audio_file_read(t_join3("tests/data/flac/", name, ".flac"), &b) != AUDIO_OK) {
+    t_ok("read " + name, false);
+    return;
+  }
   var pcm: AudioPcm;
   var rc: int32 = audio_flac_decode(b.data, b.len, &pcm, true);
   t_eq(name + " decode+md5", (int64)rc, 0);
@@ -22,11 +25,17 @@ fn one(name: string) {
     if (t == 1) { target = pcm.frames - 1; }
     t_eq(name + " seek", (int64)audio_flac_seek(&d, target), 0);
     var rc2: int32 = audio_flac_next(&d);
-    if (target >= pcm.frames) { t_eq(name + " seek end", (int64)rc2, (int64)AUDIO_END); continue; }
+    if (target >= pcm.frames) {
+      t_eq(name + " seek end", (int64)rc2, (int64)AUDIO_END);
+      continue;
+    }
     t_eq(name + " seek next", (int64)rc2, 0);
     var same: bool = d.out_frames > 0;
     var k: int64 = (int64)d.out_frames;
-    if (k > pcm.frames - target) { k = pcm.frames - target; same = false; }
+    if (k > pcm.frames - target) {
+      k = pcm.frames - target;
+      same = false;
+    }
     for i in 0..k * ch {
       if (d.outi[i] != full[target * ch + i]) { same = false; }
     }
@@ -45,7 +54,7 @@ fn main() -> int32 {
   return t_done("flac");
 }
 
-// Encode at every level, decode, compare, and check ffmpeg-made sizes.
+// encode at every level, decode, compare, and check ffmpeg-made sizes.
 fn encode_tests() {
   var b: AudioBuf;
   audio_file_read("tests/data/wav/s16.wav", &b);
@@ -58,7 +67,10 @@ fn encode_tests() {
     var back: AudioPcm;
     t_eq("re-decode+md5", (int64)audio_flac_decode(out.data, out.len, &back, true), 0);
     t_eq("frames", back.frames, src.frames);
-    t_ok("same samples level {level}", back.data != 0 && memcmp(back.data, src.data, src.frames * 4) == 0);
+    t_ok(
+      "same samples level {level}",
+      back.data != 0 && memcmp(back.data, src.data, src.frames * 4) == 0
+    );
     println("  level {level}: {out.len} bytes (wav data {src.frames * 4})");
     audio_pcm_free(&back);
     audio_buf_free(&out);
@@ -89,7 +101,10 @@ fn encode_tests() {
       var back: AudioPcm;
       t_eq("dec any {k} {ch}", (int64)audio_flac_decode(out.data, out.len, &back, true), 0);
       t_eq("any frames", back.frames, nfr);
-      t_ok("any same {k} {ch}", back.data != 0 && memcmp(back.data, p.data, ns * (int64)audio_fmt_size(fmts[k])) == 0);
+      t_ok(
+        "any same {k} {ch}",
+        back.data != 0 && memcmp(back.data, p.data, ns * (int64)audio_fmt_size(fmts[k])) == 0
+      );
       audio_pcm_free(&back);
       audio_buf_free(&out);
       audio_pcm_free(&p);

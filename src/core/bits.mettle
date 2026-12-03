@@ -1,4 +1,5 @@
-// Byte and bit readers and the CRCs the formats use. A read past the end gives zeros and sets a flag.
+// byte and bit readers and the CRCs the formats use. a read past the end gives zeros and sets a
+// flag.
 
 export struct AudioRd {
   p: uint8*;
@@ -18,26 +19,41 @@ export fn audio_rd_init(r: AudioRd*, p: uint8*, n: int64) {
 export fn audio_rd_left(r: AudioRd*) -> int64 { return r->n - r->pos; }
 
 export fn audio_rd_skip(r: AudioRd*, k: int64) {
-  if (k < 0 || k > r->n - r->pos) { r->pos = r->n; r->bad = true; return; }
+  if (k < 0 || k > r->n - r->pos) {
+    r->pos = r->n;
+    r->bad = true;
+    return;
+  }
   r->pos = r->pos + k;
 }
 
 export fn audio_rd_u8(r: AudioRd*) -> int64 {
-  if (r->pos >= r->n) { r->bad = true; return 0; }
+  if (r->pos >= r->n) {
+    r->bad = true;
+    return 0;
+  }
   var v: int64 = (int64)r->p[r->pos];
   r->pos = r->pos + 1;
   return v;
 }
 
 export fn audio_rd_u16le(r: AudioRd*) -> int64 {
-  if (r->n - r->pos < 2) { r->pos = r->n; r->bad = true; return 0; }
+  if (r->n - r->pos < 2) {
+    r->pos = r->n;
+    r->bad = true;
+    return 0;
+  }
   var q: uint8* = r->p + r->pos;
   r->pos = r->pos + 2;
   return (int64)q[0] | ((int64)q[1] << 8);
 }
 
 export fn audio_rd_u32le(r: AudioRd*) -> int64 {
-  if (r->n - r->pos < 4) { r->pos = r->n; r->bad = true; return 0; }
+  if (r->n - r->pos < 4) {
+    r->pos = r->n;
+    r->bad = true;
+    return 0;
+  }
   var q: uint8* = r->p + r->pos;
   r->pos = r->pos + 4;
   return (int64)q[0] | ((int64)q[1] << 8) | ((int64)q[2] << 16) | ((int64)q[3] << 24);
@@ -50,14 +66,22 @@ export fn audio_rd_u64le(r: AudioRd*) -> int64 {
 }
 
 export fn audio_rd_u16be(r: AudioRd*) -> int64 {
-  if (r->n - r->pos < 2) { r->pos = r->n; r->bad = true; return 0; }
+  if (r->n - r->pos < 2) {
+    r->pos = r->n;
+    r->bad = true;
+    return 0;
+  }
   var q: uint8* = r->p + r->pos;
   r->pos = r->pos + 2;
   return ((int64)q[0] << 8) | (int64)q[1];
 }
 
 export fn audio_rd_u24be(r: AudioRd*) -> int64 {
-  if (r->n - r->pos < 3) { r->pos = r->n; r->bad = true; return 0; }
+  if (r->n - r->pos < 3) {
+    r->pos = r->n;
+    r->bad = true;
+    return 0;
+  }
   var q: uint8* = r->p + r->pos;
   r->pos = r->pos + 3;
   return ((int64)q[0] << 16) | ((int64)q[1] << 8) | (int64)q[2];
@@ -69,7 +93,7 @@ export fn audio_rd_u32be(r: AudioRd*) -> int64 {
   return (hi << 16) | lo;
 }
 
-/// True when the next 4 bytes are the tag (does not move).
+/// true when the next 4 bytes are the tag (does not move).
 export fn audio_rd_is(r: AudioRd*, tag: string) -> bool {
   var k: int64 = (int64)tag.length;
   if (r->n - r->pos < k) { return false; }
@@ -79,7 +103,7 @@ export fn audio_rd_is(r: AudioRd*, tag: string) -> bool {
   return true;
 }
 
-/// True when p[0..len(tag)] equals the tag. p must hold at least n bytes.
+/// true when p[0..len(tag)] equals the tag. p must hold at least n bytes.
 export fn audio_bytes_is(p: uint8*, n: int64, tag: string) -> bool {
   var k: int64 = (int64)tag.length;
   if (n < k) { return false; }
@@ -89,7 +113,7 @@ export fn audio_bytes_is(p: uint8*, n: int64, tag: string) -> bool {
   return true;
 }
 
-// `cache` holds the next `cnt` bits at its top. Bits past the end of the
+// `cache` holds the next `cnt` bits at its top. bits past the end of the
 // data read as zero and count in `over`.
 export struct AudioBits {
   p: uint8*;
@@ -115,8 +139,9 @@ export fn audio_bits_init(b: AudioBits*, p: uint8*, n: int64) {
     var take: int32 = (64 - b->cnt) >> 3;   // whole bytes that fit
     if (take == 0) { return; }
     var q: uint8* = b->p + b->pos;
-    var w: uint64 = ((uint64)q[0] << 56) | ((uint64)q[1] << 48) | ((uint64)q[2] << 40) | ((uint64)q[3] << 32) |
-      ((uint64)q[4] << 24) | ((uint64)q[5] << 16) | ((uint64)q[6] << 8) | (uint64)q[7];
+    var w: uint64 = ((uint64)q[0] << 56) | ((uint64)q[1] << 48) | ((uint64)q[2] << 40) |
+        ((uint64)q[3] << 32) | ((uint64)q[4] << 24) | ((uint64)q[5] << 16) | ((uint64)q[6] << 8) |
+        (uint64)q[7];
     b->cache = b->cache | (w >> b->cnt);
     b->cnt = b->cnt + take * 8;
     b->pos = b->pos + (int64)take;
@@ -130,11 +155,11 @@ export fn audio_bits_init(b: AudioBits*, p: uint8*, n: int64) {
   }
 }
 
-/// Fills the bit cache as far as it goes (for decoders that read the
+/// fills the bit cache as far as it goes (for decoders that read the
 /// cache directly in their inner loops).
 export fn audio_bits_fill(b: AudioBits*) { bits_refill(b); }
 
-/// Reads k bits (0..32) as an unsigned number.
+/// reads k bits (0..32) as an unsigned number.
 export fn audio_bits_get(b: AudioBits*, k: int32) -> uint32 {
   if (k <= 0) { return 0; }
   if (b->cnt < k) {
@@ -145,12 +170,13 @@ export fn audio_bits_get(b: AudioBits*, k: int32) -> uint32 {
     }
   }
   var v: uint32 = (uint32)(b->cache >> (64 - k));
-  if (k == 64) { b->cache = 0; } else { b->cache = b->cache << k; }
+  if (k == 64) { b->cache = 0; }
+  else { b->cache = b->cache << k; }
   b->cnt = b->cnt - k;
   return v;
 }
 
-/// Reads k bits (1..32) as a two's complement signed number.
+/// reads k bits (1..32) as a two's complement signed number.
 export fn audio_bits_sget(b: AudioBits*, k: int32) -> int32 {
   if (k <= 0) { return 0; }
   var v: uint32 = audio_bits_get(b, k);
@@ -163,7 +189,7 @@ export fn audio_bits_bit(b: AudioBits*) -> int32 {
   return (int32)audio_bits_get(b, 1);
 }
 
-/// Looks at the next k bits (1..32) without moving.
+/// looks at the next k bits (1..32) without moving.
 export fn audio_bits_peek(b: AudioBits*, k: int32) -> uint32 {
   if (b->cnt < k) { bits_refill(b); }
   return (uint32)(b->cache >> (64 - k));
@@ -179,14 +205,17 @@ export fn audio_bits_skip(b: AudioBits*, k: int64) {
   }
 }
 
-/// Counts zero bits up to and past the next 1 bit (the unary code of
-/// FLAC's Rice codes). Stops at `max`, returning max.
+/// counts zero bits up to and past the next 1 bit (the unary code of
+/// FLAC's Rice codes). stops at `max`, returning max.
 export fn audio_bits_unary(b: AudioBits*, max: int32) -> int32 {
   var z: int32 = 0;
   while (true) {
     if (b->cnt == 0) {
       bits_refill(b);
-      if (b->cnt == 0) { b->over = b->over + 1; return max; }
+      if (b->cnt == 0) {
+        b->over = b->over + 1;
+        return max;
+      }
     }
     if (b->cache == 0) {
       z = z + b->cnt;
@@ -196,11 +225,26 @@ export fn audio_bits_unary(b: AudioBits*, max: int32) -> int32 {
     }
     var c: uint64 = b->cache;
     var lz: int32 = 0;
-    if ((c >> 32) == 0) { lz = lz + 32; c = c << 32; }
-    if ((c >> 48) == 0) { lz = lz + 16; c = c << 16; }
-    if ((c >> 56) == 0) { lz = lz + 8; c = c << 8; }
-    if ((c >> 60) == 0) { lz = lz + 4; c = c << 4; }
-    if ((c >> 62) == 0) { lz = lz + 2; c = c << 2; }
+    if ((c >> 32) == 0) {
+      lz = lz + 32;
+      c = c << 32;
+    }
+    if ((c >> 48) == 0) {
+      lz = lz + 16;
+      c = c << 16;
+    }
+    if ((c >> 56) == 0) {
+      lz = lz + 8;
+      c = c << 8;
+    }
+    if ((c >> 60) == 0) {
+      lz = lz + 4;
+      c = c << 4;
+    }
+    if ((c >> 62) == 0) {
+      lz = lz + 2;
+      c = c << 2;
+    }
     if ((c >> 63) == 0) { lz = lz + 1; }
     if (lz >= b->cnt) {
       z = z + b->cnt;
@@ -228,12 +272,12 @@ export fn audio_bits_align(b: AudioBits*) {
   if (r != 0) { audio_bits_get(b, r); }
 }
 
-/// The byte offset of the reader (after audio_bits_align).
+/// the byte offset of the reader (after audio_bits_align).
 export fn audio_bits_byte(b: AudioBits*) -> int64 {
   return b->pos - (int64)(b->cnt >> 3);
 }
 
-/// True if any read went past the end.
+/// true if any read went past the end.
 export fn audio_bits_bad(b: AudioBits*) -> bool { return b->over > 0; }
 
 export struct AudioBitsL {
@@ -263,7 +307,7 @@ export fn audio_bitsl_init(b: AudioBitsL*, p: uint8*, n: int64) {
   }
 }
 
-/// Reads k bits (0..32).
+/// reads k bits (0..32).
 export fn audio_bitsl_get(b: AudioBitsL*, k: int32) -> uint32 {
   if (k <= 0) { return 0; }
   if (b->cnt < k) {
@@ -279,7 +323,7 @@ export fn audio_bitsl_get(b: AudioBitsL*, k: int32) -> uint32 {
   return v;
 }
 
-/// Looks at the next k bits (1..32) without moving. Bits past the end are 0.
+/// looks at the next k bits (1..32) without moving. bits past the end are 0.
 export fn audio_bitsl_peek(b: AudioBitsL*, k: int32) -> uint32 {
   if (b->cnt < k) { bitsl_refill(b); }
   return (uint32)(b->cache & (((uint64)1 << k) - 1));
@@ -296,7 +340,7 @@ export fn audio_bitsl_drop(b: AudioBitsL*, k: int32) {
   b->cnt = b->cnt - k;
 }
 
-/// Bits still to read (0 when past the end).
+/// bits still to read (0 when past the end).
 export fn audio_bitsl_left(b: AudioBitsL*) -> int64 {
   return (b->n - b->pos) * 8 + (int64)b->cnt;
 }
@@ -312,9 +356,12 @@ fn crc_tables() {
     var c16: uint32 = (uint32)i << 8;
     var c32: uint32 = (uint32)i << 24;
     for k in 0..8 {
-      if ((c8 & 0x80) != 0) { c8 = ((c8 << 1) ^ 0x07) & 0xFF; } else { c8 = (c8 << 1) & 0xFF; }
-      if ((c16 & 0x8000) != 0) { c16 = ((c16 << 1) ^ 0x8005) & 0xFFFF; } else { c16 = (c16 << 1) & 0xFFFF; }
-      if ((c32 & 0x80000000) != 0) { c32 = (c32 << 1) ^ 0x04C11DB7; } else { c32 = c32 << 1; }
+      if ((c8 & 0x80) != 0) { c8 = ((c8 << 1) ^ 0x07) & 0xFF; }
+      else { c8 = (c8 << 1) & 0xFF; }
+      if ((c16 & 0x8000) != 0) { c16 = ((c16 << 1) ^ 0x8005) & 0xFFFF; }
+      else { c16 = (c16 << 1) & 0xFFFF; }
+      if ((c32 & 0x80000000) != 0) { c32 = (c32 << 1) ^ 0x04C11DB7; }
+      else { c32 = c32 << 1; }
     }
     g_crc8[i] = (uint8)c8;
     g_crc16[i] = (uint16)c16;

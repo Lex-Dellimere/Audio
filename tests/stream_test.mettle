@@ -1,4 +1,5 @@
-// The stream layer: format detection, every test file through one API, seeking, whole-file loading, the mixer player.
+// the stream layer: format detection, every test file through one API, seeking, whole-file loading,
+// the mixer player.
 import "audio/audio";
 import "std/mem";
 import "tutil";
@@ -6,19 +7,28 @@ import "tutil";
 fn one(dir: string, name: string, want: int32) {
   var path: string = t_join3(dir, "/", name);
   var b: AudioBuf;
-  if (audio_file_read(path, &b) != AUDIO_OK) { t_ok("read " + name, false); return; }
+  if (audio_file_read(path, &b) != AUDIO_OK) {
+    t_ok("read " + name, false);
+    return;
+  }
   t_eq("probe " + name, (int64)audio_probe(b.data, b.len), (int64)want);
   var s: AudioStream;
   var rc: int32 = audio_stream_open(&s, b.data, b.len);
   t_eq("open " + name, (int64)rc, 0);
-  if (rc != 0) { audio_buf_free(&b); return; }
+  if (rc != 0) {
+    audio_buf_free(&b);
+    return;
+  }
   var ch: int64 = (int64)s.info.channels;
   var buf: float32* = (float32*)malloc(777 * ch * 4);
   var total: int64 = 0;
   var first: float32[8];
   while (true) {
     var got: int64 = audio_stream_read(&s, buf, 777);
-    if (got <= 0) { t_ok(name + " no error", got == 0); break; }
+    if (got <= 0) {
+      t_ok(name + " no error", got == 0);
+      break;
+    }
     if (total <= 1000 && total + got > 1000) {
       for c in 0..ch { first[c] = buf[(1000 - total) * ch + c]; }
     }

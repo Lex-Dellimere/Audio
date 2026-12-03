@@ -9,7 +9,10 @@ fn main(argc: int32, argv: cstring*) -> int32 {
   audio_mixer_init(&m, 48000, 2, 32);
   var dev: AudioDevice;
   var rc: int32 = audio_device_open_mixer(&dev, &m, 256);
-  if (rc != AUDIO_OK) { println("no sound device: {audio_error_text(rc)}"); return 1; }
+  if (rc != AUDIO_OK) {
+    println("no sound device: {audio_error_text(rc)}");
+    return 1;
+  }
   var names: string[4] = ["", "PulseAudio", "ALSA", "WASAPI"];
   println("playing through {names[audio_device_backend(&dev)]}, about {audio_device_latency_ms(&dev)} ms buffered");
   audio_device_start(&dev);
@@ -18,7 +21,9 @@ fn main(argc: int32, argv: cstring*) -> int32 {
     var beep: AudioPcm;
     audio_pcm_alloc(&beep, 24000, 1, 48000, AUDIO_F32);
     var f: float32* = (float32*)beep.data;
-    for i in 0..24000 { f[i] = (float32)(0.2 * audio_sin(2.0 * audio_pi() * 440.0 * (float64)i / 48000.0)); }
+    for i in 0..24000 {
+      f[i] = (float32)(0.2 * audio_sin(2.0 * audio_pi() * 440.0 * (float64)i / 48000.0));
+    }
     var v: int64 = audio_mixer_play_ex(&m, &beep, 1.0, 0.0, 1.0, false, 0, 20.0);
     th.Sleep(400);
     audio_mixer_stop(&m, v, 80.0);
@@ -27,7 +32,11 @@ fn main(argc: int32, argv: cstring*) -> int32 {
   } else {
     var pl: AudioPlayer;
     rc = audio_player_open(&pl, str_from_cstr(argv[1]), 48000, 2, false);
-    if (rc != AUDIO_OK) { println("{audio_error_text(rc)}"); audio_device_close(&dev); return 1; }
+    if (rc != AUDIO_OK) {
+      println("{audio_error_text(rc)}");
+      audio_device_close(&dev);
+      return 1;
+    }
     println("{pl.s.info.channels} channels, {pl.s.info.rate} Hz, {pl.s.info.frames} frames");
     var v: int64 = audio_mixer_play_stream(&m, &audio_player_fill, (rawptr)&pl, 1.0, 0, 0.0);
     while (audio_mixer_playing(&m, v) && audio_device_status(&dev) == AUDIO_OK) { th.Sleep(20); }

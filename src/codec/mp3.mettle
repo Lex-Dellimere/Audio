@@ -1,6 +1,5 @@
-// MP3 (and MP2, MP1) streams: finds frames, reads tags, trims encoder delay and padding, seeks to any sample; mp3_dec decodes the frames.
-// A LAME or Lavf extension in the Xing/Info frame sets the trim (529 + delay at the start, padding at the end), as ffmpeg does; without it nothing is dropped.
-// Syncing needs a run of frames with the same layout, as minimp3 does; a frame that fails to decode gives silence, so seeking stays exact.
+// MP3, MP2 and MP1 streams: finds frames, reads tags, trims encoder delay and padding, seeks. a
+// sync needs a run of frames with the same layout, as minimp3 does. a bad frame decodes to silence.
 
 import "std/mem";
 import "../core/status";
@@ -36,7 +35,7 @@ export struct AudioMp3 {
   fidx: int64;          // index of the next frame
 }
 
-// Size (with padding) of a frame of this stream at `at`, or 0.
+// size (with padding) of a frame of this stream at `at`, or 0.
 fn mp3_frame_len(m: AudioMp3*, at: int64) -> int32 {
   if (at < 0 || m->n - at < 4) { return 0; }
   var h: uint8* = m->p + at;
@@ -47,7 +46,7 @@ fn mp3_frame_len(m: AudioMp3*, at: int64) -> int32 {
   return fb + audio_mp3_hdr_padding(h);
 }
 
-// True when frames of the same layout follow the frame at `at`, up to
+// true when frames of the same layout follow the frame at `at`, up to
 // MP3_SYNC_MATCHES of them or the end of the data (at least one).
 fn mp3_match(m: AudioMp3*, at: int64, size: int32) -> bool {
   var i: int64 = at;
@@ -61,17 +60,22 @@ fn mp3_match(m: AudioMp3*, at: int64, size: int32) -> bool {
   return true;
 }
 
-// Looks for a sync point from `from` on. With no layout yet (at open),
-// the first frame that a run of frames follows sets m->ref (and the
-// free-format size).
+// looks for a sync point from `from` on. with no layout yet, the first frame that a run of frames
+// follows sets m->ref and the free-format size.
 fn mp3_find(m: AudioMp3*, from: int64, have_ref: bool, off: int64*, size: int32*) -> bool {
   var i: int64 = from;
   if (i < 0) { i = 0; }
   while (i + 4 <= m->n) {
     var h: uint8* = m->p + i;
-    if (h[0] != 0xFF || !audio_mp3_hdr_valid(h)) { i = i + 1; continue; }
+    if (h[0] != 0xFF || !audio_mp3_hdr_valid(h)) {
+      i = i + 1;
+      continue;
+    }
     if (have_ref) {
-      if (!audio_mp3_hdr_compare(&m->ref[0], h)) { i = i + 1; continue; }
+      if (!audio_mp3_hdr_compare(&m->ref[0], h)) {
+        i = i + 1;
+        continue;
+      }
     } else {
       for k in 0..4 { m->ref[k] = h[k]; }
       m->ffb = 0;
@@ -114,7 +118,7 @@ fn mp3_find(m: AudioMp3*, from: int64, have_ref: bool, off: int64*, size: int32*
   return false;
 }
 
-// The frame that follows when the last one ended at `at`.
+// the frame that follows when the last one ended at `at`.
 fn mp3_walk(m: AudioMp3*, at: int64, off: int64*, size: int32*) -> bool {
   var fs: int32 = mp3_frame_len(m, at);
   if (fs > 0 && at + (int64)fs <= m->n) {
@@ -155,7 +159,8 @@ fn mp3_read_tag(m: AudioMp3*, off: int64, size: int32, t: Mp3Tag*) {
   if (audio_mp3_hdr_layer(h) != 3) { return; }
   var fend: int64 = off + (int64)size;
   var x: int64 = off + 4 + (int64)audio_mp3_hdr_side_bytes(h);
-  if (x + 8 <= fend && (mp3_is(m->p + x, 'X', 'i', 'n', 'g') || mp3_is(m->p + x, 'I', 'n', 'f', 'o'))) {
+  if (x + 8 <= fend && (mp3_is(m->p + x, 'X', 'i', 'n', 'g') ||
+      mp3_is(m->p + x, 'I', 'n', 'f', 'o'))) {
     t->found = true;
     var flags: int64 = mp3_be32(m->p + x + 4);
     var q: int64 = x + 8;
@@ -170,7 +175,8 @@ fn mp3_read_tag(m: AudioMp3*, off: int64, size: int32, t: Mp3Tag*) {
     // LAME extension: 9 bytes of encoder name, ..., 12 bits delay, 12 bits padding at +21
     if (q + 24 <= fend) {
       var e: uint8* = m->p + q;
-      if (mp3_is(e, 'L', 'A', 'M', 'E') || mp3_is(e, 'L', 'a', 'v', 'f') || mp3_is(e, 'L', 'a', 'v', 'c')) {
+      if (mp3_is(e, 'L', 'A', 'M', 'E') || mp3_is(e, 'L', 'a', 'v', 'f') ||
+          mp3_is(e, 'L', 'a', 'v', 'c')) {
         var v: int64 = ((int64)e[21] << 16) | ((int64)e[22] << 8) | (int64)e[23];
         t->lame = true;
         t->delay = v >> 12;
@@ -211,7 +217,8 @@ export fn audio_mp3_open(m: AudioMp3*, p: uint8*, n: int64) -> int32 {
     if (!(q[0] == 'I' && q[1] == 'D' && q[2] == '3')) { break; }
     if (((int32)q[5] & 15) != 0 || ((int32)q[6] & 0x80) != 0 || ((int32)q[7] & 0x80) != 0 ||
         ((int32)q[8] & 0x80) != 0 || ((int32)q[9] & 0x80) != 0) { break; }
-    var sz: int64 = (((int64)q[6] & 0x7F) << 21) | (((int64)q[7] & 0x7F) << 14) | (((int64)q[8] & 0x7F) << 7) | ((int64)q[9] & 0x7F);
+    var sz: int64 = (((int64)q[6] & 0x7F) << 21) | (((int64)q[7] & 0x7F) << 14) |
+        (((int64)q[8] & 0x7F) << 7) | ((int64)q[9] & 0x7F);
     sz = sz + 10;
     if (((int32)q[5] & 16) != 0) { sz = sz + 10; }   // footer
     if (sz > e - s) { sz = e - s; }
@@ -223,7 +230,8 @@ export fn audio_mp3_open(m: AudioMp3*, p: uint8*, n: int64) -> int32 {
     if (e - s >= 227 && mp3_is(p + e - 227, 'T', 'A', 'G', '+')) { e = e - 227; }
   }
   // APEv2: a 32-byte footer whose size counts the items and the footer
-  if (e - s >= 32 && mp3_is(p + e - 32, 'A', 'P', 'E', 'T') && mp3_is(p + e - 28, 'A', 'G', 'E', 'X')) {
+  if (e - s >= 32 && mp3_is(p + e - 32, 'A', 'P', 'E', 'T') &&
+      mp3_is(p + e - 28, 'A', 'G', 'E', 'X')) {
     var tsize: int64 = mp3_le32(p + e - 32 + 12);
     var tflags: int64 = mp3_le32(p + e - 32 + 20);
     if (tsize >= 32 && tsize <= e - s) {
@@ -355,7 +363,7 @@ export fn audio_mp3_next(m: AudioMp3*) -> int32 {
   return AUDIO_END;
 }
 
-// Bytes of main data a Layer III frame adds to the bit reservoir.
+// bytes of main data a Layer III frame adds to the bit reservoir.
 fn mp3_payload(m: AudioMp3*, off: int64, size: int32) -> int64 {
   var h: uint8* = m->p + off;
   var v: int64 = (int64)size - 4 - (int64)audio_mp3_hdr_side_bytes(h);
@@ -391,10 +399,8 @@ export fn audio_mp3_seek(m: AudioMp3*, frame: int64) -> int32 {
   }
   if (f <= fi) { fi = f - 1; }
   if (fi < 0) { fi = 0; }
-  // Start early enough that the frames just before fi have their bit
-  // reservoir (Layer III), and that the IMDCT overlap and the synthesis
-  // filter are full when fi starts: then the samples are the same as
-  // when decoding from the start.
+  // start early enough that the bit reservoir, the IMDCT overlap and the synthesis filter are full
+  // when fi starts, so the samples match decoding from the start.
   var need: int64 = 0;
   if (audio_mp3_hdr_layer(&m->ref[0]) == 3) {
     need = 511;

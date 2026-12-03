@@ -4,7 +4,10 @@ import "std/io";
 import "std/conv";
 
 fn main(argc: int32, argv: cstring*) -> int32 {
-  if (argc < 2) { println("usage: info FILE..."); return 2; }
+  if (argc < 2) {
+    println("usage: info FILE...");
+    return 2;
+  }
   var kinds: string[6] = ["unknown", "WAV", "FLAC", "Ogg Vorbis", "Ogg Opus", "MPEG audio"];
   var fmts: string[7] = ["", "u8", "s16", "s24", "s32", "f32", "f64"];
   var bad: int32 = 0;
@@ -12,7 +15,11 @@ fn main(argc: int32, argv: cstring*) -> int32 {
     var path: string = str_from_cstr(argv[i]);
     var s: AudioStream;
     var rc: int32 = audio_stream_open_file(&s, path);
-    if (rc != AUDIO_OK) { println("{path}: {audio_error_text(rc)}"); bad = 1; continue; }
+    if (rc != AUDIO_OK) {
+      println("{path}: {audio_error_text(rc)}");
+      bad = 1;
+      continue;
+    }
     var secs: float64 = 0.0;
     if (s.info.frames > 0) { secs = (float64)s.info.frames / (float64)s.info.rate; }
     var bits: string = fmts[s.info.fmt];

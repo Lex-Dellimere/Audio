@@ -1,4 +1,5 @@
-// One Opus stream (RFC 6716 sections 3 and 4): TOC byte, frame packing codes 0 to 3, and the glue between SILK and CELT; a port of libopus opus_decoder.c (BSD).
+// one Opus stream (RFC 6716 sections 3 and 4): TOC byte, frame packing codes 0 to 3, and the glue
+// between SILK and CELT. a port of libopus opus_decoder.c (BSD).
 
 import "std/mem";
 import "../core/status";
@@ -28,7 +29,7 @@ export struct AudioOpusDec {
   red: float32[480];
 }
 
-/// Prepares a stream decoder for 1 or 2 output channels.
+/// prepares a stream decoder for 1 or 2 output channels.
 export fn audio_opus_dec_init(st: AudioOpusDec*, channels: int32) -> int32 {
   if (channels < 1 || channels > 2) { return AUDIO_E_ARG; }
   st->channels = channels;
@@ -39,7 +40,7 @@ export fn audio_opus_dec_init(st: AudioOpusDec*, channels: int32) -> int32 {
   return AUDIO_OK;
 }
 
-/// Forgets all history (used when seeking).
+/// forgets all history (used when seeking).
 export fn audio_opus_dec_reset(st: AudioOpusDec*) {
   audio_opus_celt_reset(&st->celt);
   audio_opus_silk_reset(&st->silk);
@@ -52,7 +53,7 @@ export fn audio_opus_dec_reset(st: AudioOpusDec*) {
   st->final_range = 0;
 }
 
-/// Samples per frame (at 48 kHz) of a packet with this TOC byte.
+/// samples per frame (at 48 kHz) of a packet with this TOC byte.
 export fn audio_opus_toc_frame_size(toc: int32) -> int32 {
   if ((toc & 0x80) != 0) {
     return (48000 << ((toc >> 3) & 3)) / 400;
@@ -94,17 +95,30 @@ export struct AudioOpusFrames {
 }
 
 fn parse_size(p: uint8*, len: int32, size: int32*) -> int32 {
-  if (len < 1) { *size = -1; return -1; }
-  if (p[0] < 252) { *size = (int32)p[0]; return 1; }
-  if (len < 2) { *size = -1; return -1; }
+  if (len < 1) {
+    *size = -1;
+    return -1;
+  }
+  if (p[0] < 252) {
+    *size = (int32)p[0];
+    return 1;
+  }
+  if (len < 2) {
+    *size = -1;
+    return -1;
+  }
   *size = 4 * (int32)p[1] + (int32)p[0];
   return 2;
 }
 
-/// Splits a packet into frames (opus_packet_parse). A self-delimited
-/// packet (all streams but the last in a multistream packet) has the size
-/// of its last frame written out. Returns the frame count or < 0.
-export fn audio_opus_parse(data: uint8*, len0: int32, self_delim: bool, f: AudioOpusFrames*) -> int32 {
+/// splits a packet into frames (opus_packet_parse). a self-delimited packet has the size of its
+/// last frame written out. returns the frame count or < 0.
+export fn audio_opus_parse(
+  data: uint8*,
+  len0: int32,
+  self_delim: bool,
+  f: AudioOpusFrames*
+) -> int32 {
   if (len0 <= 0) { return AUDIO_E_DATA; }
   var len: int32 = len0;
   var framesize: int32 = audio_opus_toc_frame_size((int32)data[0]);
@@ -218,8 +232,14 @@ fn celt_end_band(bw: int32) -> int32 {
   return 21;
 }
 
-// Decodes one frame (opus_decode_frame). data == 0 conceals a frame.
-fn decode_frame(st: AudioOpusDec*, data0: uint8*, len0: int32, pcm: float32*, frame_size0: int32) -> int32 {
+// decodes one frame (opus_decode_frame). data == 0 conceals a frame.
+fn decode_frame(
+  st: AudioOpusDec*,
+  data0: uint8*,
+  len0: int32,
+  pcm: float32*,
+  frame_size0: int32
+) -> int32 {
   var data: uint8* = data0;
   var len: int32 = len0;
   var frame_size: int32 = frame_size0;
@@ -275,7 +295,10 @@ fn decode_frame(st: AudioOpusDec*, data0: uint8*, len0: int32, pcm: float32*, fr
   }
 
   var transition: bool = false;
-  if (data != 0 && st->prev_mode > 0 && ((mode == AUDIO_OPUS_MODE_CELT && st->prev_mode != AUDIO_OPUS_MODE_CELT && st->prev_redundancy == 0) || (mode != AUDIO_OPUS_MODE_CELT && st->prev_mode == AUDIO_OPUS_MODE_CELT))) {
+  if (data != 0 && st->prev_mode > 0 &&
+      ((mode == AUDIO_OPUS_MODE_CELT && st->prev_mode != AUDIO_OPUS_MODE_CELT &&
+          st->prev_redundancy == 0) ||
+          (mode != AUDIO_OPUS_MODE_CELT && st->prev_mode == AUDIO_OPUS_MODE_CELT))) {
     transition = true;
   }
   var trans_n: int32 = f5;
@@ -294,7 +317,8 @@ fn decode_frame(st: AudioOpusDec*, data0: uint8*, len0: int32, pcm: float32*, fr
     var rate: int32 = 16000;
     if (data != 0) {
       if (mode == AUDIO_OPUS_MODE_SILK) {
-        if (bandwidth == 0) { rate = 8000; } else if (bandwidth == 1) { rate = 12000; }
+        if (bandwidth == 0) { rate = 8000; }
+        else if (bandwidth == 1) { rate = 12000; }
       }
       st->silk.internal_rate = rate;
       st->silk.internal_channels = st->stream_channels;
@@ -306,7 +330,15 @@ fn decode_frame(st: AudioOpusDec*, data0: uint8*, len0: int32, pcm: float32*, fr
     var room: int32 = 2880;
     while (decoded < frame_size) {
       var got: int32 = 0;
-      var rc: int32 = audio_opus_silk_decode(&st->silk, lost, decoded == 0, &dec, silk_ptr, room - decoded, &got);
+      var rc: int32 = audio_opus_silk_decode(
+        &st->silk,
+        lost,
+        decoded == 0,
+        &dec,
+        silk_ptr,
+        room - decoded,
+        &got
+      );
       if (rc < 0 || got <= 0) {
         if (lost != 0 || rc >= 0) {
           got = frame_size - decoded;
@@ -328,7 +360,8 @@ fn decode_frame(st: AudioOpusDec*, data0: uint8*, len0: int32, pcm: float32*, fr
     var extra: int32 = 0;
     if (st->mode == AUDIO_OPUS_MODE_HYBRID) { extra = 20; }
     if (audio_opus_rc_tell(&dec) + 17 + extra <= 8 * len) {
-      if (mode == AUDIO_OPUS_MODE_HYBRID) { redundancy = audio_opus_rc_bit_logp(&dec, 12); } else { redundancy = 1; }
+      if (mode == AUDIO_OPUS_MODE_HYBRID) { redundancy = audio_opus_rc_bit_logp(&dec, 12); }
+      else { redundancy = 1; }
       if (redundancy != 0) {
         celt_to_silk = audio_opus_rc_bit_logp(&dec, 1);
         if (mode == AUDIO_OPUS_MODE_HYBRID) {
@@ -376,7 +409,8 @@ fn decode_frame(st: AudioOpusDec*, data0: uint8*, len0: int32, pcm: float32*, fr
     }
   } else {
     for i in 0..frame_size * nch { pcm[i] = 0.0; }
-    if (st->prev_mode == AUDIO_OPUS_MODE_HYBRID && !(redundancy != 0 && celt_to_silk != 0 && st->prev_redundancy != 0)) {
+    if (st->prev_mode == AUDIO_OPUS_MODE_HYBRID &&
+        !(redundancy != 0 && celt_to_silk != 0 && st->prev_redundancy != 0)) {
       // let the CELT MDCT fade out by decoding a silent frame
       var silence: uint8[2];
       silence[0] = 0xFF;
@@ -397,7 +431,8 @@ fn decode_frame(st: AudioOpusDec*, data0: uint8*, len0: int32, pcm: float32*, fr
     var o: int32 = nch * (frame_size - f2_5);
     smooth_fade(pcm + o, &st->red[nch * f2_5], pcm + o, f2_5, nch);
   }
-  if (redundancy != 0 && celt_to_silk != 0 && (st->prev_mode != AUDIO_OPUS_MODE_SILK || st->prev_redundancy != 0)) {
+  if (redundancy != 0 && celt_to_silk != 0 &&
+      (st->prev_mode != AUDIO_OPUS_MODE_SILK || st->prev_redundancy != 0)) {
     for i in 0..f2_5 * nch { pcm[i] = st->red[i]; }
     smooth_fade(&st->red[nch * f2_5], pcm + nch * f2_5, pcm + nch * f2_5, f2_5, nch);
   }
@@ -421,10 +456,17 @@ fn decode_frame(st: AudioOpusDec*, data0: uint8*, len0: int32, pcm: float32*, fr
   return audiosize;
 }
 
-/// Decodes one packet into pcm (interleaved, st->channels), which must
-/// hold `max_frames` frames. `self_delim` is for multistream packets.
-/// Sets *used to the bytes the packet took. Returns frames or < 0.
-export fn audio_opus_dec_packet(st: AudioOpusDec*, data: uint8*, len: int32, pcm: float32*, max_frames: int32, self_delim: bool, used: int32*) -> int32 {
+/// decodes one packet into pcm, which must hold `max_frames` frames. `self_delim` is for
+/// multistream packets. sets *used to the bytes taken. returns frames or < 0.
+export fn audio_opus_dec_packet(
+  st: AudioOpusDec*,
+  data: uint8*,
+  len: int32,
+  pcm: float32*,
+  max_frames: int32,
+  self_delim: bool,
+  used: int32*
+) -> int32 {
   var fr: AudioOpusFrames;
   var count: int32 = audio_opus_parse(data, len, self_delim, &fr);
   if (count < 0) { return count; }
@@ -439,14 +481,15 @@ export fn audio_opus_dec_packet(st: AudioOpusDec*, data: uint8*, len: int32, pcm
   if ((toc & 4) != 0) { st->stream_channels = 2; }
   var nb: int32 = 0;
   for i in 0..count {
-    var ret: int32 = decode_frame(st, data + fr.offset[i], fr.size[i], pcm + nb * st->channels, max_frames - nb);
+    var ret: int32 =
+        decode_frame(st, data + fr.offset[i], fr.size[i], pcm + nb * st->channels, max_frames - nb);
     if (ret < 0) { return ret; }
     nb = nb + ret;
   }
   return nb;
 }
 
-/// Conceals a lost packet of `frames` samples (a multiple of 120).
+/// conceals a lost packet of `frames` samples (a multiple of 120).
 export fn audio_opus_dec_lost(st: AudioOpusDec*, pcm: float32*, frames: int32) -> int32 {
   return decode_frame(st, (uint8*)0, 0, pcm, frames);
 }

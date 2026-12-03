@@ -7,10 +7,10 @@ export struct AudioBuf {
   data: uint8*;
   len: int64;
   cap: int64;
-  limit: int64;   // most bytes len may reach; 0 means no limit
+  limit: int64;   // most bytes len may reach, 0 means no limit
 }
 
-/// Frees the buffer's memory and leaves it empty. The limit stays.
+/// frees the buffer's memory and leaves it empty. the limit stays.
 export fn audio_buf_free(b: AudioBuf*) {
   if (b->data != 0) { free(b->data); }
   b->data = (uint8*)0;

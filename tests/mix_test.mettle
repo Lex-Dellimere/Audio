@@ -1,4 +1,5 @@
-// The mixer: levels, pan, ramps, fades, loops, pitch, streams, groups, the ring buffer, and game and audio threads at once.
+// the mixer: levels, pan, ramps, fades, loops, pitch, streams, groups, the ring buffer, and game
+// and audio threads at once.
 import "audio/audio";
 import "std/mem";
 import "std/thread" as th;
@@ -10,7 +11,10 @@ fn tone(p: AudioPcm*, frames: int64, ch: int32, rate: int32) {
   for i in 0..frames * (int64)ch { f[i] = 0.5; }
 }
 
-fn absf(x: float32) -> float64 { if (x < 0.0) { return -(float64)x; } return (float64)x; }
+fn absf(x: float32) -> float64 {
+  if (x < 0.0) { return -(float64)x; }
+  return (float64)x;
+}
 
 var g_stream_left: int32 = 0;
 fn fill_cb(user: rawptr, out: float32*, frames: int32, ch: int32) -> int32 {
@@ -140,7 +144,8 @@ fn threads() {
   t_ok("thread", h != 0);
   var plays: int32 = 0;
   for i in 0..20000 {
-    var v: int64 = audio_mixer_play_ex(&g_mixer, &snd, 0.05, (float32)((int32)(t_rand() % 200) - 100) / 100.0,
+    var v: int64 = audio_mixer_play_ex(&g_mixer, &snd, 0.05,
+        (float32)((int32)(t_rand() % 200) - 100) / 100.0,
       0.5 + (float32)(t_rand() % 100) / 50.0, (t_rand() % 4) == 0, (int32)(t_rand() % 16), 1.0);
     if (v >= 0) {
       plays = plays + 1;

@@ -1,5 +1,5 @@
-// SILK layer of Opus (RFC 6716 section 4.2): linear-prediction speech at 8, 12 or 16 kHz and the resampler to 48 kHz; an integer port of libopus (BSD, Copyright (c) 2006-2011 Skype Limited).
-// Packet loss concealment and comfort noise are not ported: a lost frame is silence.
+// SILK layer of Opus (RFC 6716 section 4.2): speech at 8, 12 or 16 kHz and the resampler to 48 kHz.
+// an integer port of libopus (BSD, Copyright (c) 2006-2011 Skype Limited). a lost frame is silence.
 
 import "../core/status";
 import "opus_rc";
@@ -98,10 +98,16 @@ export struct AudioOpusSilk {
   rsbuf: int16[328];
 }
 
-@inline fn smulwb(a: int32, b: int32) -> int32 { return (int32)(((int64)a * (int64)(int16)b) >> 16); }
-@inline fn smlawb(a: int32, b: int32, c: int32) -> int32 { return a + (int32)(((int64)b * (int64)(int16)c) >> 16); }
+@inline fn smulwb(a: int32, b: int32) -> int32 {
+  return (int32)(((int64)a * (int64)(int16)b) >> 16);
+}
+@inline fn smlawb(a: int32, b: int32, c: int32) -> int32 {
+  return a + (int32)(((int64)b * (int64)(int16)c) >> 16);
+}
 @inline fn smulww(a: int32, b: int32) -> int32 { return (int32)(((int64)a * (int64)b) >> 16); }
-@inline fn smlaww(a: int32, b: int32, c: int32) -> int32 { return a + (int32)(((int64)b * (int64)c) >> 16); }
+@inline fn smlaww(a: int32, b: int32, c: int32) -> int32 {
+  return a + (int32)(((int64)b * (int64)c) >> 16);
+}
 @inline fn smulbb(a: int32, b: int32) -> int32 { return (int32)(int16)a * (int32)(int16)b; }
 @inline fn smmul(a: int32, b: int32) -> int32 { return (int32)(((int64)a * (int64)b) >> 32); }
 @inline fn rshift_round(a: int32, s: int32) -> int32 {
@@ -117,9 +123,18 @@ export struct AudioOpusSilk {
   if (a < -32768) { return -32768; }
   return a;
 }
-@inline fn iabs(a: int32) -> int32 { if (a < 0) { return -a; } return a; }
-@inline fn imin(a: int32, b: int32) -> int32 { if (a < b) { return a; } return b; }
-@inline fn imax(a: int32, b: int32) -> int32 { if (a > b) { return a; } return b; }
+@inline fn iabs(a: int32) -> int32 {
+  if (a < 0) { return -a; }
+  return a;
+}
+@inline fn imin(a: int32, b: int32) -> int32 {
+  if (a < b) { return a; }
+  return b;
+}
+@inline fn imax(a: int32, b: int32) -> int32 {
+  if (a > b) { return a; }
+  return b;
+}
 fn limit(a: int32, l1: int32, l2: int32) -> int32 {
   if (l1 > l2) {
     if (a > l1) { return l1; }
@@ -209,7 +224,8 @@ fn rs_init(s: AudioOpusSilkRs*, fs_in: int32, fs_out: int32) -> int32 {
   for i in 0..8 { s->fir[i] = 0; }
   for i in 0..48 { s->delay[i] = 0; }
   if ((fs_in != 8000 && fs_in != 12000 && fs_in != 16000) ||
-      (fs_out != 8000 && fs_out != 12000 && fs_out != 16000 && fs_out != 24000 && fs_out != 48000)) {
+      (fs_out != 8000 && fs_out != 12000 && fs_out != 16000 && fs_out != 24000 &&
+          fs_out != 48000)) {
     return -1;
   }
   s->input_delay = (int32)AUDIO_OPUS_SILK_DELAY_DEC[rate_id(fs_in) * 5 + rate_id(fs_out)];
@@ -272,7 +288,13 @@ fn up2_hq(st: int32*, out: int16*, inp: int16*, len: int32) {
   }
 }
 
-fn iir_fir(sd: AudioOpusSilk*, s: AudioOpusSilkRs*, out0: int16*, inp0: int16*, len0: int32) -> int16* {
+fn iir_fir(
+  sd: AudioOpusSilk*,
+  s: AudioOpusSilkRs*,
+  out0: int16*,
+  inp0: int16*,
+  len0: int32
+) -> int16* {
   var buf: int16* = &sd->rsbuf[0];
   var out: int16* = out0;
   var inp: int16* = inp0;
@@ -338,7 +360,10 @@ fn chan(s: AudioOpusSilk*, n: int32) -> AudioOpusSilkCh* {
 fn reset_chan(c: AudioOpusSilkCh*) {
   c->prev_gain = 65536;
   for i in 0..320 { c->exc[i] = 0; }
-  for i in 0..16 { c->slpc[i] = 0; c->prev_nlsf[i] = 0; }
+  for i in 0..16 {
+    c->slpc[i] = 0;
+    c->prev_nlsf[i] = 0;
+  }
   for i in 0..480 { c->out_buf[i] = 0; }
   c->lag_prev = 0;
   c->last_gain_index = 0;
@@ -354,7 +379,10 @@ fn reset_chan(c: AudioOpusSilkCh*) {
   c->frames_per_packet = 0;
   c->ec_prev_signal_type = 0;
   c->ec_prev_lag_index = 0;
-  for i in 0..3 { c->vad_flags[i] = 0; c->lbrr_flags[i] = 0; }
+  for i in 0..3 {
+    c->vad_flags[i] = 0;
+    c->lbrr_flags[i] = 0;
+  }
   c->lbrr_flag = 0;
   c->rs.kind = 0;
   c->rs.fs_in_k = 0;
@@ -399,7 +427,8 @@ fn set_fs(c: AudioOpusSilkCh*, fs_khz: int32, fs_api: int32) -> int32 {
   if (c->fs_khz != fs_khz || frame_length != c->frame_length) {
     if (c->fs_khz != fs_khz) {
       c->ltp_mem_length = 20 * fs_khz;
-      if (fs_khz == 8 || fs_khz == 12) { c->lpc_order = 10; } else { c->lpc_order = 16; }
+      if (fs_khz == 8 || fs_khz == 12) { c->lpc_order = 10; }
+      else { c->lpc_order = 16; }
       c->first_frame_after_reset = 1;
       c->lag_prev = 100;
       c->last_gain_index = 10;
@@ -435,7 +464,13 @@ fn nlsf_unpack(c: AudioOpusSilkCh*, ec_ix: int32*, pred: int32*, cb1: int32) {
   }
 }
 
-fn decode_indices(c: AudioOpusSilkCh*, dec: AudioOpusRc*, frame_index: int32, decode_lbrr: bool, cond: int32) {
+fn decode_indices(
+  c: AudioOpusSilkCh*,
+  dec: AudioOpusRc*,
+  frame_index: int32,
+  decode_lbrr: bool,
+  cond: int32
+) {
   var ix: int32 = 0;
   if (decode_lbrr || c->vad_flags[frame_index] != 0) {
     ix = audio_opus_rc_icdf(dec, &AUDIO_OPUS_SILK_TYPE_OFFSET_VAD_ICDF[0], 8) + 2;
@@ -447,17 +482,21 @@ fn decode_indices(c: AudioOpusSilkCh*, dec: AudioOpusRc*, frame_index: int32, de
   if (cond == CODE_COND) {
     c->gains_idx[0] = audio_opus_rc_icdf(dec, &AUDIO_OPUS_SILK_DELTA_GAIN_ICDF[0], 8);
   } else {
-    c->gains_idx[0] = audio_opus_rc_icdf(dec, &AUDIO_OPUS_SILK_GAIN_ICDF[c->signal_type * 8], 8) << 3;
-    c->gains_idx[0] = c->gains_idx[0] + audio_opus_rc_icdf(dec, &AUDIO_OPUS_SILK_UNIFORM8_ICDF[0], 8);
+    c->gains_idx[0] = audio_opus_rc_icdf(dec, &AUDIO_OPUS_SILK_GAIN_ICDF[c->signal_type * 8], 8) <<
+        3;
+    c->gains_idx[0] = c->gains_idx[0] +
+        audio_opus_rc_icdf(dec, &AUDIO_OPUS_SILK_UNIFORM8_ICDF[0], 8);
   }
   for i in 1..c->nb_subfr {
     c->gains_idx[i] = audio_opus_rc_icdf(dec, &AUDIO_OPUS_SILK_DELTA_GAIN_ICDF[0], 8);
   }
   var order: int32 = c->lpc_order;
   if (order == 16) {
-    c->nlsf_idx[0] = audio_opus_rc_icdf(dec, &AUDIO_OPUS_SILK_CB1_WB_ICDF[(c->signal_type >> 1) * 32], 8);
+    c->nlsf_idx[0] =
+        audio_opus_rc_icdf(dec, &AUDIO_OPUS_SILK_CB1_WB_ICDF[(c->signal_type >> 1) * 32], 8);
   } else {
-    c->nlsf_idx[0] = audio_opus_rc_icdf(dec, &AUDIO_OPUS_SILK_CB1_NBMB_ICDF[(c->signal_type >> 1) * 32], 8);
+    c->nlsf_idx[0] =
+        audio_opus_rc_icdf(dec, &AUDIO_OPUS_SILK_CB1_NBMB_ICDF[(c->signal_type >> 1) * 32], 8);
   }
   var ec_ix: int32[16];
   var pred: int32[16];
@@ -491,7 +530,8 @@ fn decode_indices(c: AudioOpusSilkCh*, dec: AudioOpusRc*, frame_index: int32, de
       }
     }
     if (absolute) {
-      c->lag_index = audio_opus_rc_icdf(dec, &AUDIO_OPUS_SILK_PITCH_LAG_ICDF[0], 8) * (c->fs_khz >> 1);
+      c->lag_index = audio_opus_rc_icdf(dec, &AUDIO_OPUS_SILK_PITCH_LAG_ICDF[0], 8) *
+          (c->fs_khz >> 1);
       if (c->fs_khz == 16) {
         c->lag_index = c->lag_index + audio_opus_rc_icdf(dec, &AUDIO_OPUS_SILK_UNIFORM8_ICDF[0], 8);
       } else if (c->fs_khz == 12) {
@@ -505,7 +545,8 @@ fn decode_indices(c: AudioOpusSilkCh*, dec: AudioOpusRc*, frame_index: int32, de
       if (c->nb_subfr == 4) {
         c->contour_index = audio_opus_rc_icdf(dec, &AUDIO_OPUS_SILK_PITCH_CONTOUR_NB_ICDF[0], 8);
       } else {
-        c->contour_index = audio_opus_rc_icdf(dec, &AUDIO_OPUS_SILK_PITCH_CONTOUR_10MS_NB_ICDF[0], 8);
+        c->contour_index =
+            audio_opus_rc_icdf(dec, &AUDIO_OPUS_SILK_PITCH_CONTOUR_10MS_NB_ICDF[0], 8);
       }
     } else {
       if (c->nb_subfr == 4) {
@@ -543,7 +584,8 @@ fn shell_table(which: int32, i: int32) -> uint8* {
 
 fn split(c1: int16*, c2: int16*, dec: AudioOpusRc*, p: int32, which: int32) {
   if (p > 0) {
-    var v: int32 = audio_opus_rc_icdf(dec, shell_table(which, (int32)AUDIO_OPUS_SILK_SHELL_OFFSETS[p]), 8);
+    var v: int32 =
+        audio_opus_rc_icdf(dec, shell_table(which, (int32)AUDIO_OPUS_SILK_SHELL_OFFSETS[p]), 8);
     c1[0] = (int16)v;
     c2[0] = (int16)(p - v);
   } else {
@@ -573,20 +615,29 @@ fn shell_decoder(p0: int16*, dec: AudioOpusRc*, pulses4: int32) {
   split(p0 + 14, p0 + 15, dec, (int32)p1[7], 0);
 }
 
-fn decode_pulses(dec: AudioOpusRc*, pulses: int16*, signal_type: int32, quant_offset_type: int32, frame_length: int32) {
-  var rate_level: int32 = audio_opus_rc_icdf(dec, &AUDIO_OPUS_SILK_RATE_LEVELS_ICDF[(signal_type >> 1) * 9], 8);
+fn decode_pulses(
+  dec: AudioOpusRc*,
+  pulses: int16*,
+  signal_type: int32,
+  quant_offset_type: int32,
+  frame_length: int32
+) {
+  var rate_level: int32 =
+      audio_opus_rc_icdf(dec, &AUDIO_OPUS_SILK_RATE_LEVELS_ICDF[(signal_type >> 1) * 9], 8);
   var iter: int32 = frame_length >> 4;
   if (iter * 16 < frame_length) { iter = iter + 1; }
   var sum_pulses: int32[20];
   var nshifts: int32[20];
   for i in 0..iter {
     nshifts[i] = 0;
-    sum_pulses[i] = audio_opus_rc_icdf(dec, &AUDIO_OPUS_SILK_PULSES_PER_BLOCK_ICDF[rate_level * 18], 8);
+    sum_pulses[i] =
+        audio_opus_rc_icdf(dec, &AUDIO_OPUS_SILK_PULSES_PER_BLOCK_ICDF[rate_level * 18], 8);
     while (sum_pulses[i] == 17) {
       nshifts[i] = nshifts[i] + 1;
       var off: int32 = 0;
       if (nshifts[i] == 10) { off = 1; }
-      sum_pulses[i] = audio_opus_rc_icdf(dec, &AUDIO_OPUS_SILK_PULSES_PER_BLOCK_ICDF[9 * 18 + off], 8);
+      sum_pulses[i] =
+          audio_opus_rc_icdf(dec, &AUDIO_OPUS_SILK_PULSES_PER_BLOCK_ICDF[9 * 18 + off], 8);
     }
   }
   for i in 0..iter {
@@ -655,10 +706,16 @@ fn nlsf_stabilize(nlsf: int16*, dmin: int16*, l: int32) {
     var ii: int32 = 0;
     for i in 1..l {
       var diff: int32 = (int32)nlsf[i] - ((int32)nlsf[i - 1] + (int32)dmin[i]);
-      if (diff < min_diff) { min_diff = diff; ii = i; }
+      if (diff < min_diff) {
+        min_diff = diff;
+        ii = i;
+      }
     }
     var diff2: int32 = (1 << 15) - ((int32)nlsf[l - 1] + (int32)dmin[l]);
-    if (diff2 < min_diff) { min_diff = diff2; ii = l; }
+    if (diff2 < min_diff) {
+      min_diff = diff2;
+      ii = l;
+    }
     if (min_diff >= 0) { return; }
     if (ii == 0) {
       nlsf[0] = dmin[0];
@@ -670,9 +727,13 @@ fn nlsf_stabilize(nlsf: int16*, dmin: int16*, l: int32) {
       min_center = min_center + ((int32)dmin[ii] >> 1);
       var max_center: int32 = 1 << 15;
       var k2: int32 = l;
-      while (k2 > ii) { max_center = max_center - (int32)dmin[k2]; k2 = k2 - 1; }
+      while (k2 > ii) {
+        max_center = max_center - (int32)dmin[k2];
+        k2 = k2 - 1;
+      }
       max_center = max_center - ((int32)dmin[ii] >> 1);
-      var center: int32 = (int32)(int16)limit(rshift_round((int32)nlsf[ii - 1] + (int32)nlsf[ii], 1), min_center, max_center);
+      var center: int32 = (int32)(int16)limit(rshift_round((int32)nlsf[ii - 1] + (int32)nlsf[ii],
+          1), min_center, max_center);
       nlsf[ii - 1] = (int16)(center - ((int32)dmin[ii] >> 1));
       nlsf[ii] = (int16)((int32)nlsf[ii - 1] + (int32)dmin[ii]);
     }
@@ -715,7 +776,8 @@ fn nlsf_decode(c: AudioOpusSilkCh*, nlsf: int16*) {
   while (i >= 0) {
     var pq: int32 = smulbb(out, pred[i]) >> 8;
     out = c->nlsf_idx[i + 1] << 10;
-    if (out > 0) { out = out - 102; } else if (out < 0) { out = out + 102; }
+    if (out > 0) { out = out - 102; }
+    else if (out < 0) { out = out + 102; }
     out = smlawb(pq, out, step);
     res[i] = out;
     i = i - 1;
@@ -767,7 +829,10 @@ fn lpc_fit(a_out: int16*, a_in: int32*, qout: int32, qin: int32, d: int32) {
     var maxabs: int32 = 0;
     for k in 0..d {
       var av: int32 = iabs(a_in[k]);
-      if (av > maxabs) { maxabs = av; idx = k; }
+      if (av > maxabs) {
+        maxabs = av;
+        idx = k;
+      }
     }
     maxabs = rshift_round(maxabs, qin - qout);
     if (maxabs > 32767) {
@@ -816,7 +881,8 @@ fn lpc_stable(a_q12: int16*, order: int32) -> bool {
     for n in 0..(k + 1) >> 1 {
       var t1: int32 = a[n];
       var t2: int32 = a[k - n - 1];
-      var t64: int64 = rshift_round64((int64)sub_sat32(t1, mul32_frac_q31(t2, rc)) * (int64)rc_mult2, mult2q);
+      var t64: int64 =
+          rshift_round64((int64)sub_sat32(t1, mul32_frac_q31(t2, rc)) * (int64)rc_mult2, mult2q);
       if (t64 > 2147483647 || t64 < -2147483648) { return false; }
       a[n] = (int32)t64;
       t64 = rshift_round64((int64)sub_sat32(t2, mul32_frac_q31(t1, rc)) * (int64)rc_mult2, mult2q);
@@ -909,7 +975,13 @@ fn decode_pitch(lag_index: int32, contour: int32, lags: int32*, fs_khz: int32, n
 }
 
 fn decode_parameters(c: AudioOpusSilkCh*, ctrl: SilkCtrl*, cond: int32) {
-  gains_dequant(&ctrl->gains[0], &c->gains_idx[0], &c->last_gain_index, cond == CODE_COND, c->nb_subfr);
+  gains_dequant(
+    &ctrl->gains[0],
+    &c->gains_idx[0],
+    &c->last_gain_index,
+    cond == CODE_COND,
+    c->nb_subfr
+  );
   var nlsf: int16[16];
   var nlsf0: int16[16];
   nlsf_decode(c, &nlsf[0]);
@@ -918,7 +990,8 @@ fn decode_parameters(c: AudioOpusSilkCh*, ctrl: SilkCtrl*, cond: int32) {
   if (c->first_frame_after_reset == 1) { c->nlsf_interp = 4; }
   if (c->nlsf_interp < 4) {
     for i in 0..order {
-      nlsf0[i] = (int16)((int32)c->prev_nlsf[i] + ((c->nlsf_interp * ((int32)nlsf[i] - (int32)c->prev_nlsf[i])) >> 2));
+      nlsf0[i] = (int16)((int32)c->prev_nlsf[i] +
+          ((c->nlsf_interp * ((int32)nlsf[i] - (int32)c->prev_nlsf[i])) >> 2));
     }
     nlsf2a(&ctrl->pred[0], &nlsf0[0], order);
   } else {
@@ -969,18 +1042,26 @@ fn lpc_analysis_filter(out: int16*, inp: int16*, b: int16*, len: int32, d: int32
   for j in 0..d { out[j] = 0; }
 }
 
-fn decode_core(sd: AudioOpusSilk*, c: AudioOpusSilkCh*, ctrl: SilkCtrl*, xq: int16*, pulses: int16*) {
+fn decode_core(
+  sd: AudioOpusSilk*,
+  c: AudioOpusSilkCh*,
+  ctrl: SilkCtrl*,
+  xq: int16*,
+  pulses: int16*
+) {
   var sltp: int16* = &sd->sltp[0];
   var sltp_q15: int32* = &sd->sltp_q15[0];
   var res: int32* = &sd->res[0];
   var slpc: int32* = &sd->slpc_buf[0];
-  var offset: int32 = (int32)AUDIO_OPUS_SILK_QUANT_OFFSETS_Q10[(c->signal_type >> 1) * 2 + c->quant_offset_type];
+  var offset: int32 = (int32)AUDIO_OPUS_SILK_QUANT_OFFSETS_Q10[(c->signal_type >> 1) * 2 +
+      c->quant_offset_type];
   var interp_flag: bool = c->nlsf_interp < 4;
   var seed: int32 = c->seed;
   for i in 0..c->frame_length {
     seed = 907633515 + seed * 196314165;
     var e: int32 = (int32)pulses[i] << 14;
-    if (e > 0) { e = e - (80 << 4); } else if (e < 0) { e = e + (80 << 4); }
+    if (e > 0) { e = e - (80 << 4); }
+    else if (e < 0) { e = e + (80 << 4); }
     e = e + (offset << 4);
     if (seed < 0) { e = -e; }
     c->exc[i] = e;
@@ -1005,7 +1086,8 @@ fn decode_core(sd: AudioOpusSilk*, c: AudioOpusSilkCh*, ctrl: SilkCtrl*, xq: int
       for i in 0..MAX_LPC { slpc[i] = smulww(gain_adj, slpc[i]); }
     }
     c->prev_gain = ctrl->gains[k];
-    if (c->loss_cnt != 0 && c->prev_signal_type == TYPE_VOICED && c->signal_type != TYPE_VOICED && k < 2) {
+    if (c->loss_cnt != 0 && c->prev_signal_type == TYPE_VOICED && c->signal_type != TYPE_VOICED &&
+        k < 2) {
       for i in 0..LTP_ORDER { b[i] = 0; }
       b[2] = 4096;
       signal_type = TYPE_VOICED;
@@ -1019,7 +1101,13 @@ fn decode_core(sd: AudioOpusSilk*, c: AudioOpusSilkCh*, ctrl: SilkCtrl*, xq: int
         if (k == 2) {
           for i in 0..2 * subfr { c->out_buf[c->ltp_mem_length + i] = xq[i]; }
         }
-        lpc_analysis_filter(sltp + start_idx, &c->out_buf[start_idx + k * subfr], a, c->ltp_mem_length - start_idx, order);
+        lpc_analysis_filter(
+          sltp + start_idx,
+          &c->out_buf[start_idx + k * subfr],
+          a,
+          c->ltp_mem_length - start_idx,
+          order
+        );
         if (k == 0) {
           inv_gain = smulwb(inv_gain, ctrl->ltp_scale) << 2;
         }
@@ -1069,7 +1157,14 @@ fn decode_core(sd: AudioOpusSilk*, c: AudioOpusSilkCh*, ctrl: SilkCtrl*, xq: int
   for i in 0..MAX_LPC { c->slpc[i] = slpc[i]; }
 }
 
-fn decode_frame(sd: AudioOpusSilk*, c: AudioOpusSilkCh*, dec: AudioOpusRc*, out: int16*, lost: int32, cond: int32) -> int32 {
+fn decode_frame(
+  sd: AudioOpusSilk*,
+  c: AudioOpusSilkCh*,
+  dec: AudioOpusRc*,
+  out: int16*,
+  lost: int32,
+  cond: int32
+) -> int32 {
   var l: int32 = c->frame_length;
   if (l <= 0 || l > 320) { return AUDIO_E_DATA; }
   var ctrl: SilkCtrl;
@@ -1153,10 +1248,17 @@ fn ms_to_lr(s: AudioOpusSilk*, x1: int16*, x2: int16*, pred: int32*, fs_khz: int
   }
 }
 
-/// Decodes the next 10 or 20 ms SILK frame of the packet into `out`
-/// (48 kHz, s->api_channels interleaved). `first` is true for the first
-/// call of a packet. lost != 0 conceals a frame. *got is set to frames.
-export fn audio_opus_silk_decode(s: AudioOpusSilk*, lost: int32, first: bool, dec: AudioOpusRc*, out: int16*, room: int32, got: int32*) -> int32 {
+/// decodes the next 10 or 20 ms SILK frame into `out` (48 kHz, s->api_channels interleaved).
+/// `first` is true for the first call of a packet. lost != 0 conceals a frame. *got is the frames.
+export fn audio_opus_silk_decode(
+  s: AudioOpusSilk*,
+  lost: int32,
+  first: bool,
+  dec: AudioOpusRc*,
+  out: int16*,
+  room: int32,
+  got: int32*
+) -> int32 {
   *got = 0;
   var nint: int32 = s->internal_channels;
   var napi: int32 = s->api_channels;
@@ -1167,7 +1269,8 @@ export fn audio_opus_silk_decode(s: AudioOpusSilk*, lost: int32, first: bool, de
     for n in 0..nint { chan(s, n)->frames_decoded = 0; }
   }
   if (nint > s->n_internal) { reset_chan(c1); }
-  var stereo_to_mono: bool = nint == 1 && s->n_internal == 2 && s->internal_rate == 1000 * c0->fs_khz;
+  var stereo_to_mono: bool = nint == 1 && s->n_internal == 2 &&
+      s->internal_rate == 1000 * c0->fs_khz;
   if (c0->frames_decoded == 0) {
     for n in 0..nint {
       var c: AudioOpusSilkCh* = chan(s, n);
@@ -1238,7 +1341,8 @@ export fn audio_opus_silk_decode(s: AudioOpusSilk*, lost: int32, first: bool, de
           if (nint == 2 && n == 0) {
             stereo_decode_pred(dec, &pred[0]);
             if (c1->lbrr_flags[i] == 0) {
-              decode_only_middle = audio_opus_rc_icdf(dec, &AUDIO_OPUS_SILK_STEREO_MID_ONLY_ICDF[0], 8);
+              decode_only_middle =
+                  audio_opus_rc_icdf(dec, &AUDIO_OPUS_SILK_STEREO_MID_ONLY_ICDF[0], 8);
             }
           }
           var cond: int32 = CODE_INDEP;

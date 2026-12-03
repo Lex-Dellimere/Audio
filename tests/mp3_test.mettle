@@ -1,4 +1,5 @@
-// MP3: every test file against ffmpeg's decode, seeking, tags and garbage, and a fuzz loop (run it under -p safe).
+// MP3: every test file against ffmpeg's decode, seeking, tags and garbage, and a fuzz loop (run it
+// under -p safe).
 import "audio/codec/mp3";
 import "audio/core/file";
 import "audio/core/buf";
@@ -23,12 +24,15 @@ fn load(path: string, b: AudioBuf*) -> bool {
   return true;
 }
 
-// Decodes a whole stream into d (data from malloc). Returns the status of open.
+// decodes a whole stream into d (data from malloc). returns the status of open.
 fn decode_all(p: uint8*, n: int64, d: Dec*) -> int32 {
   memset(d, 0, sizeof(Dec));
   var m: AudioMp3;
   var rc: int32 = audio_mp3_open(&m, p, n);
-  if (rc != AUDIO_OK) { audio_mp3_close(&m); return rc; }
+  if (rc != AUDIO_OK) {
+    audio_mp3_close(&m);
+    return rc;
+  }
   d->channels = m.info.channels;
   d->rate = m.info.rate;
   d->info_frames = m.info.frames;
@@ -55,7 +59,14 @@ fn decode_all(p: uint8*, n: int64, d: Dec*) -> int32 {
   return AUDIO_OK;
 }
 
-fn file_test(name: string, ext: string, want_ch: int32, want_rate: int32, tol: float64, min_snr: float64) {
+fn file_test(
+  name: string,
+  ext: string,
+  want_ch: int32,
+  want_rate: int32,
+  tol: float64,
+  min_snr: float64
+) {
   var path: string = t_join3("tests/data/mp3/", name, ext);
   var b: AudioBuf;
   if (!load(path, &b)) {
@@ -67,7 +78,10 @@ fn file_test(name: string, ext: string, want_ch: int32, want_rate: int32, tol: f
   var d: Dec;
   var rc: int32 = decode_all(b.data, b.len, &d);
   t_eq("{name} open", (int64)rc, 0);
-  if (rc != AUDIO_OK) { audio_buf_free(&b); return; }
+  if (rc != AUDIO_OK) {
+    audio_buf_free(&b);
+    return;
+  }
   t_eq("{name} channels", (int64)d.channels, (int64)want_ch);
   t_eq("{name} rate", (int64)d.rate, (int64)want_rate);
   t_eq("{name} frames = info", d.frames, d.info_frames);
@@ -104,13 +118,16 @@ fn file_test(name: string, ext: string, want_ch: int32, want_rate: int32, tol: f
   audio_buf_free(&b);
 }
 
-// Seeking to a frame must give the same samples as decoding up to it.
+// seeking to a frame must give the same samples as decoding up to it.
 fn seek_test(name: string) {
   var path: string = t_join3("tests/data/mp3/", name, ".mp3");
   var b: AudioBuf;
   var ok: bool = load(path, &b);
   free(path.chars);
-  if (!ok) { t_ok("{name} read", false); return; }
+  if (!ok) {
+    t_ok("{name} read", false);
+    return;
+  }
   var d: Dec;
   decode_all(b.data, b.len, &d);
   var m: AudioMp3;
@@ -152,7 +169,10 @@ fn seek_test(name: string) {
 // ID3v2 in front, garbage between frames, ID3v1 and APE at the end.
 fn tags_test() {
   var b: AudioBuf;
-  if (!load("tests/data/mp3/128k.mp3", &b)) { t_ok("tags read", false); return; }
+  if (!load("tests/data/mp3/128k.mp3", &b)) {
+    t_ok("tags read", false);
+    return;
+  }
   var base: Dec;
   decode_all(b.data, b.len, &base);
   var n: int64 = b.len;
@@ -160,10 +180,21 @@ fn tags_test() {
   var q: uint8* = (uint8*)calloc(cap, 1);
   var k: int64 = 0;
   // ID3v2.4, 1000 bytes of body with a fake frame sync inside
-  q[0] = 'I'; q[1] = 'D'; q[2] = '3'; q[3] = 4; q[4] = 0; q[5] = 0;
-  q[6] = 0; q[7] = 0; q[8] = (uint8)(1000 >> 7); q[9] = (uint8)(1000 & 127);
+  q[0] = 'I';
+  q[1] = 'D';
+  q[2] = '3';
+  q[3] = 4;
+  q[4] = 0;
+  q[5] = 0;
+  q[6] = 0;
+  q[7] = 0;
+  q[8] = (uint8)(1000 >> 7);
+  q[9] = (uint8)(1000 & 127);
   for i in 0..1000 { q[10 + i] = (uint8)(t_rand() >> 56); }
-  q[20] = 0xFF; q[21] = 0xFB; q[22] = 0x90; q[23] = 0x64;
+  q[20] = 0xFF;
+  q[21] = 0xFB;
+  q[22] = 0x90;
+  q[23] = 0x64;
   k = 1010;
   memcpy(q + k, b.data, n);
   k = k + n;
@@ -171,14 +202,19 @@ fn tags_test() {
   var items: int64 = 40;
   for i in 0..(32 + items + 32) { q[k + i] = 0; }
   var tg: string = "APETAGEX";
-  for i in 0..8 { q[k + i] = (uint8)tg[i]; q[k + 32 + items + i] = (uint8)tg[i]; }
+  for i in 0..8 {
+    q[k + i] = (uint8)tg[i];
+    q[k + 32 + items + i] = (uint8)tg[i];
+  }
   var foot: int64 = k + 32 + items;
   q[foot + 12] = (uint8)(items + 32);
   q[foot + 23] = 0x80;
   q[k + 12] = (uint8)(items + 32);
   q[k + 23] = 0xA0;
   k = k + 32 + items + 32;
-  q[k] = 'T'; q[k + 1] = 'A'; q[k + 2] = 'G';
+  q[k] = 'T';
+  q[k + 1] = 'A';
+  q[k + 2] = 'G';
   for i in 3..128 { q[k + i] = 0xFF; }
   k = k + 128;
   t_ok("ape placed", ape > 0);
@@ -226,7 +262,7 @@ fn tags_test() {
   for i in 0..4000 { q[i] = (uint8)(t_rand() >> 56); }
   t_ok("random is not mp3", decode_all(q, 4000, &d) < 0);
 
-  // Layer I (no encoder at hand): 20 silent mono frames at 128 kbit/s,
+  // layer I (no encoder at hand): 20 silent mono frames at 128 kbit/s,
   // 136 bytes each with every bit allocation 0
   memset(q, 0, 136 * 20);
   for f in 0..20 {
@@ -268,7 +304,9 @@ fn mutate(src: uint8*, n: int64, dst: uint8*, cap: int64) -> int64 {
       dst[at] = dst[at] ^ (uint8)(1 << (int32)(t_rand() % 8));
     } else if (kind == 1) {
       var v: uint64 = t_rand() % 4;
-      if (v == 0) { dst[at] = 0; } else if (v == 1) { dst[at] = 255; } else { dst[at] = (uint8)(t_rand() >> 56); }
+      if (v == 0) { dst[at] = 0; }
+      else if (v == 1) { dst[at] = 255; }
+      else { dst[at] = (uint8)(t_rand() >> 56); }
     } else if (kind == 2) {
       m = at;
       break;
@@ -297,7 +335,10 @@ fn fuzz(name: string, ext: string, rounds: int64) {
   var b: AudioBuf;
   var ok: bool = load(path, &b);
   free(path.chars);
-  if (!ok) { t_ok("{name} fuzz read", false); return; }
+  if (!ok) {
+    t_ok("{name} fuzz read", false);
+    return;
+  }
   var cap: int64 = b.len + 256;
   var q: uint8* = (uint8*)malloc(cap);
   var opened: int64 = 0;

@@ -1,4 +1,4 @@
-// Status codes. Every audio function that can fail returns one of these.
+// status codes. every audio function that can fail returns one of these.
 // AUDIO_OK is zero and every error is negative, so `rc < 0` means failure.
 
 export const AUDIO_OK: int32 = 0;
@@ -14,7 +14,7 @@ export const AUDIO_E_IO: int32 = -8;            // a file could not be opened, r
 export const AUDIO_E_FORMAT: int32 = -9;        // the data is not in any format audio knows
 export const AUDIO_E_DEVICE: int32 = -10;       // the sound device failed or is missing
 
-/// A short English message for a status code.
+/// a short English message for a status code.
 export fn audio_error_text(rc: int32) -> string {
   switch (rc) {
     case 0: { return "ok"; }

@@ -1,4 +1,4 @@
-// Bit readers, checksums and sample conversion.
+// bit readers, checksums and sample conversion.
 import "audio/audio";
 import "std/mem";
 import "tutil";

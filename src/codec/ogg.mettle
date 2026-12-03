@@ -1,5 +1,5 @@
-// Ogg: the page and packet layer (RFC 3533) under Vorbis, Opus and Ogg FLAC.
-// A page with a bad CRC is skipped and the reader finds the next "OggS". Only the first logical stream is read.
+// Ogg: the page and packet layer (RFC 3533) under Vorbis, Opus and Ogg FLAC. a page with a bad CRC
+// is skipped and only the first logical stream is read.
 
 import "std/mem";
 import "../core/status";
@@ -55,7 +55,7 @@ export fn audio_ogg_free(o: AudioOgg*) {
   audio_buf_free(&o->pk);
 }
 
-/// Reads and checks the page header at `off`.
+/// reads and checks the page header at `off`.
 export fn audio_ogg_page_at(o: AudioOgg*, off: int64, pg: AudioOggPage*) -> int32 {
   if (off < 0 || o->n - off < 27) { return AUDIO_E_TRUNC; }
   var h: uint8* = o->p + off;
@@ -72,7 +72,8 @@ export fn audio_ogg_page_at(o: AudioOgg*, off: int64, pg: AudioOggPage*) -> int3
   var z: uint8[4] = [0, 0, 0, 0];
   crc = audio_crc32_ogg(crc, &z[0], 4);
   crc = audio_crc32_ogg(crc, h + 26, size - 26);
-  var want: uint32 = (uint32)h[22] | ((uint32)h[23] << 8) | ((uint32)h[24] << 16) | ((uint32)h[25] << 24);
+  var want: uint32 = (uint32)h[22] | ((uint32)h[23] << 8) | ((uint32)h[24] << 16) |
+      ((uint32)h[25] << 24);
   if (crc != want) { return AUDIO_E_CHECK; }
   var g: uint64 = 0;
   for i in 0..8 { g = g | ((uint64)h[6 + i] << (8 * (int32)i)); }
@@ -87,7 +88,7 @@ export fn audio_ogg_page_at(o: AudioOgg*, off: int64, pg: AudioOggPage*) -> int3
   return AUDIO_OK;
 }
 
-/// Finds the next good page at or after `off`. AUDIO_END when there is none.
+/// finds the next good page at or after `off`. AUDIO_END when there is none.
 export fn audio_ogg_find_page(o: AudioOgg*, off: int64, pg: AudioOggPage*) -> int32 {
   var at: int64 = off;
   if (at < 0) { at = 0; }
@@ -105,7 +106,10 @@ fn next_page(o: AudioOgg*) -> int32 {
   while (true) {
     if (o->done) { return AUDIO_END; }
     var pg: AudioOggPage;
-    if (audio_ogg_find_page(o, o->pos, &pg) != AUDIO_OK) { o->pos = o->n; return AUDIO_END; }
+    if (audio_ogg_find_page(o, o->pos, &pg) != AUDIO_OK) {
+      o->pos = o->n;
+      return AUDIO_END;
+    }
     o->pos = pg.off + pg.size;
     if (!o->locked) {
       if ((pg.flags & 2) == 0) { continue; }
@@ -125,21 +129,29 @@ fn next_page(o: AudioOgg*) -> int32 {
     // a gap in page numbers loses the packet in progress
     var gap: bool = o->prev_seq >= 0 && (int64)pg.seq != ((o->prev_seq + 1) & 0xFFFFFFFF);
     o->prev_seq = (int64)pg.seq;
-    if (gap) { o->part = false; o->pk.len = 0; }
+    if (gap) {
+      o->part = false;
+      o->pk.len = 0;
+    }
     var cont: bool = (pg.flags & 1) != 0;
     if (cont && !o->part) { o->skip = true; }
-    if (!cont && o->part) { o->part = false; o->pk.len = 0; }
+    if (!cont && o->part) {
+      o->part = false;
+      o->pk.len = 0;
+    }
     return AUDIO_OK;
   }
   return AUDIO_END;
 }
 
-/// Reads the next packet of the stream. AUDIO_END at the end.
+/// reads the next packet of the stream. AUDIO_END at the end.
 export fn audio_ogg_packet(o: AudioOgg*, out: AudioOggPacket*) -> int32 {
   while (true) {
     if (!o->have || o->segi >= o->pg.nseg) {
       o->have = false;
-      if ((o->pg.flags & 4) != 0 && o->locked && o->pg.serial == o->serial && o->pg.size > 0) { o->done = true; }
+      if ((o->pg.flags & 4) != 0 && o->locked && o->pg.serial == o->serial && o->pg.size > 0) {
+        o->done = true;
+      }
       var rc: int32 = next_page(o);
       if (rc != AUDIO_OK) { return rc; }
       continue;
@@ -153,7 +165,11 @@ export fn audio_ogg_packet(o: AudioOgg*, out: AudioOggPacket*) -> int32 {
       var l: int64 = (int64)lace[o->segi];
       len = len + l;
       o->segi = o->segi + 1;
-      if (l < 255) { ended = true; endseg = o->segi - 1; break; }
+      if (l < 255) {
+        ended = true;
+        endseg = o->segi - 1;
+        break;
+      }
     }
     o->dpos = start + len;
     if (o->skip) {
@@ -184,9 +200,7 @@ export fn audio_ogg_packet(o: AudioOgg*, out: AudioOggPacket*) -> int32 {
   return AUDIO_END;
 }
 
-/// Moves the reader to the first page at or after byte `off`. The packet
-/// in progress is dropped, and reading starts at the next packet that
-/// starts on a page.
+/// moves the reader to the first page at or after byte `off`. the packet in progress is dropped.
 export fn audio_ogg_seek_byte(o: AudioOgg*, off: int64) {
   o->pos = off;
   if (o->pos < 0) { o->pos = 0; }
@@ -201,7 +215,7 @@ export fn audio_ogg_seek_byte(o: AudioOgg*, off: int64) {
   o->pg.flags = 0;
 }
 
-/// The granule of the last page of the stream with one, or -1.
+/// the granule of the last page of the stream with one, or -1.
 export fn audio_ogg_last_granule(o: AudioOgg*) -> int64 {
   var chunk: int64 = 65536;
   var end: int64 = o->n;

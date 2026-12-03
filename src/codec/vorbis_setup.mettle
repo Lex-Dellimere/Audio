@@ -1,14 +1,14 @@
-// Vorbis setup: the identification and setup headers (codebooks, floors, residues, mappings, modes) unpacked into tables the packet decoder reads.
-// Codebooks follow stb_vorbis: codes up to VB_FAST bits take one table lookup, longer ones a binary search; only entries with a codeword get a slot.
+// Vorbis setup: the identification and setup headers unpacked into tables the packet decoder reads.
+// codes up to VB_FAST bits take one table lookup and longer ones a binary search, as in stb_vorbis.
 
 import "std/mem";
 import "../core/amath";
 import "../core/status";
 import "../core/bits";
 
-// Bits of the one-lookup Huffman table.
+// bits of the one-lookup Huffman table.
 export const AUDIO_VORBIS_FAST: int32 = 10;
-// Setup memory allowed, against hostile headers.
+// setup memory allowed, against hostile headers.
 const VB_SETUP_LIMIT: int64 = 96000000;
 const VB_MAX_ENTRIES: int64 = 1048576;
 const VB_PI: float64 = 3.14159265358979323846;
@@ -107,7 +107,10 @@ export struct AudioVorbisSetup {
 export fn audio_vorbis_ilog(v: int64) -> int32 {
   var r: int32 = 0;
   var x: int64 = v;
-  while (x > 0) { r = r + 1; x = x >> 1; }
+  while (x > 0) {
+    r = r + 1;
+    x = x >> 1;
+  }
   return r;
 }
 
@@ -120,7 +123,7 @@ export fn audio_vorbis_rev32(v: uint32) -> uint32 {
   return (n >> 16) | (n << 16);
 }
 
-// Zeroed memory counted against the setup limit. 0 when over it.
+// zeroed memory counted against the setup limit. 0 when over it.
 fn vs_alloc(s: AudioVorbisSetup*, bytes: int64) -> uint8* {
   if (bytes < 0 || s->mem + bytes > VB_SETUP_LIMIT) { return (uint8*)0; }
   if (s->nptr >= s->cptr) {
@@ -145,7 +148,7 @@ fn vs_alloc(s: AudioVorbisSetup*, bytes: int64) -> uint8* {
   return p;
 }
 
-/// Frees everything the setup holds.
+/// frees everything the setup holds.
 export fn audio_vorbis_setup_free(s: AudioVorbisSetup*) {
   if (s->ptrs != 0) {
     for i in 0..s->nptr { free(s->ptrs[i]); }
@@ -183,7 +186,7 @@ fn vs_pow_le(r: int64, dim: int32, limit: int64) -> bool {
   return true;
 }
 
-// The largest r with r^dim <= entries.
+// the largest r with r^dim <= entries.
 fn vs_lookup1(entries: int64, dim: int32) -> int64 {
   if (entries <= 0 || dim <= 0) { return 0; }
   var r: int64 = (int64)audio_floor(audio_exp(audio_log((float64)entries) / (float64)dim));
@@ -222,7 +225,7 @@ fn vs_sort(a: uint64*, n: int32) {
   }
 }
 
-// One codebook. Returns AUDIO_OK or an error.
+// one codebook. returns AUDIO_OK or an error.
 fn vs_book(s: AudioVorbisSetup*, b: AudioBitsL*, c: AudioVorbisBook*) -> int32 {
   if (vs_bits(b, 24) != 0x564342) { return AUDIO_E_DATA; }
   var dim: int64 = vs_bits(b, 16);
@@ -356,7 +359,8 @@ fn vs_book(s: AudioVorbisSetup*, b: AudioBitsL*, c: AudioVorbisBook*) -> int32 {
   var seqp: bool = vs_bits(b, 1) != 0;
   if (b->over > 0) { return AUDIO_E_TRUNC; }
   var lv: int64 = 0;
-  if (lt == 1) { lv = vs_lookup1(entries, c->dim); } else { lv = entries * dim; }
+  if (lt == 1) { lv = vs_lookup1(entries, c->dim); }
+  else { lv = entries * dim; }
   if (lv <= 0) { return AUDIO_E_DATA; }
   if (lv * (int64)vbits > audio_bitsl_left(b)) { return AUDIO_E_TRUNC; }
   var mults: uint32* = (uint32*)calloc(lv, 4);
@@ -398,7 +402,8 @@ fn vs_floor0_maps(s: AudioVorbisSetup*, f: AudioVorbisFloor*) -> int32 {
     if (m == 0 || cw == 0) { return AUDIO_E_LIMIT; }
     var top: float64 = vs_bark(0.5 * (float64)f->rate);
     for i in 0..n {
-      var v: float64 = vs_bark((float64)f->rate * (float64)i / (2.0 * (float64)n)) * (float64)f->bark / top;
+      var v: float64 = vs_bark((float64)f->rate * (float64)i / (2.0 * (float64)n)) *
+          (float64)f->bark / top;
       var mi: int32 = (int32)audio_floor(v);
       if (mi > f->bark - 1) { mi = f->bark - 1; }
       if (mi < 0) { mi = 0; }
@@ -468,7 +473,7 @@ fn vs_floor(s: AudioVorbisSetup*, b: AudioBitsL*, f: AudioVorbisFloor*) -> int32
   if (b->over > 0) { return AUDIO_E_TRUNC; }
   f->values = v;
   if (v > s->max_floor) { s->max_floor = v; }
-  // order by x (insertion sort, at most 250 values); x must be unique
+  // order by x (insertion sort, at most 250 values). x must be unique
   for j in 0..v { f->sorted[j] = j; }
   for j in 1..v {
     var t: int32 = f->sorted[j];
@@ -489,8 +494,14 @@ fn vs_floor(s: AudioVorbisSetup*, b: AudioBitsL*, f: AudioVorbisFloor*) -> int32
     var lx: int32 = -1;
     var hx: int32 = 65536;
     for i in 0..j {
-      if (f->x[i] > lx && f->x[i] < f->x[j]) { low = i; lx = f->x[i]; }
-      if (f->x[i] < hx && f->x[i] > f->x[j]) { high = i; hx = f->x[i]; }
+      if (f->x[i] > lx && f->x[i] < f->x[j]) {
+        low = i;
+        lx = f->x[i];
+      }
+      if (f->x[i] < hx && f->x[i] > f->x[j]) {
+        high = i;
+        hx = f->x[i];
+      }
     }
     f->lo[j] = low;
     f->hi[j] = high;
@@ -595,7 +606,7 @@ fn vs_magic(p: uint8*, n: int64, kind: int32) -> bool {
   return p[1] == 'v' && p[2] == 'o' && p[3] == 'r' && p[4] == 'b' && p[5] == 'i' && p[6] == 's';
 }
 
-/// Reads the identification header. Fills channels, rate and block sizes.
+/// reads the identification header. fills channels, rate and block sizes.
 export fn audio_vorbis_parse_id(s: AudioVorbisSetup*, p: uint8*, n: int64) -> int32 {
   if (!vs_magic(p, n, 1)) { return AUDIO_E_FORMAT; }
   if (n < 30) { return AUDIO_E_TRUNC; }
@@ -620,12 +631,12 @@ export fn audio_vorbis_parse_id(s: AudioVorbisSetup*, p: uint8*, n: int64) -> in
   return AUDIO_OK;
 }
 
-/// True for a comment header.
+/// true for a comment header.
 export fn audio_vorbis_is_comment(p: uint8*, n: int64) -> bool {
   return vs_magic(p, n, 3);
 }
 
-/// Reads the setup header (after audio_vorbis_parse_id).
+/// reads the setup header (after audio_vorbis_parse_id).
 export fn audio_vorbis_parse_setup(s: AudioVorbisSetup*, p: uint8*, n: int64) -> int32 {
   if (!vs_magic(p, n, 5)) { return AUDIO_E_DATA; }
   var b: AudioBitsL;

@@ -1,4 +1,4 @@
-// Shared helpers for the test programs.
+// shared helpers for the test programs.
 
 import "std/io";
 import "std/mem";
@@ -34,7 +34,10 @@ export fn t_near(name: string, got: float64, want: float64, tol: float64) {
 
 // xorshift64* so tests repeat.
 var g_rng: uint64 = 88172645463325252;
-export fn t_seed(s: uint64) { g_rng = s; if (g_rng == 0) { g_rng = 1; } }
+export fn t_seed(s: uint64) {
+  g_rng = s;
+  if (g_rng == 0) { g_rng = 1; }
+}
 export fn t_rand() -> uint64 {
   g_rng = g_rng ^ (g_rng >> 12);
   g_rng = g_rng ^ (g_rng << 25);
@@ -51,7 +54,7 @@ export fn t_done(what: string) -> int32 {
   return 0;
 }
 
-/// a + b in a block from malloc. Under --safe a string made with + has no
+/// a + b in a block from malloc. under --safe a string made with + has no
 /// allocation record (Mettle report 114), so test paths are built this way.
 export fn t_join(a: string, b: string) -> string {
   var na: int64 = (int64)a.length;

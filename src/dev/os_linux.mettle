@@ -1,5 +1,5 @@
-// Linux back ends: PulseAudio first (PipeWire serves the same interface), ALSA for names like "hw:0" or "alsa:NAME".
-// Both libraries load with dlopen, so a machine without them gets AUDIO_E_DEVICE.
+// Linux back ends: PulseAudio first (PipeWire serves the same interface), ALSA for names like
+// "hw:0" or "alsa:NAME". both load with dlopen, so a machine without them gets AUDIO_E_DEVICE.
 
 import "std/mem";
 import "std/thread_posix" as pt;
@@ -7,7 +7,8 @@ import "std/thread" as th;
 import "../core/status";
 import "types";
 
-// The device each thread serves, found by slot number: a pointer passed as the thread argument loses its allocation record under --safe.
+// the device each thread serves, found by slot number: a pointer passed as the thread argument
+// loses its allocation record under --safe.
 const DEV_SLOTS = 32;
 var g_devs: AudioDevice*[32];
 var g_dev_used: int32[32];
@@ -62,7 +63,8 @@ fn load_pulse() -> bool {
   g_pa_tried = true;
   var h: rawptr = audio_dlopen("libpulse-simple.so.0", 2);
   if (h == 0) { return false; }
-  g_pa.new_ = (fn(cstring, cstring, int32, cstring, cstring, uint8*, uint8*, uint8*, int32*) -> rawptr)audio_dlsym(h, "pa_simple_new");
+  g_pa.new_ = (fn(cstring, cstring, int32, cstring, cstring, uint8*, uint8*, uint8*,
+      int32*) -> rawptr)audio_dlsym(h, "pa_simple_new");
   g_pa.write = (fn(rawptr, rawptr, int64, int32*) -> int32)audio_dlsym(h, "pa_simple_write");
   g_pa.read = (fn(rawptr, rawptr, int64, int32*) -> int32)audio_dlsym(h, "pa_simple_read");
   g_pa.drain = (fn(rawptr, int32*) -> int32)audio_dlsym(h, "pa_simple_drain");
@@ -78,20 +80,27 @@ fn load_alsa() -> bool {
   var h: rawptr = audio_dlopen("libasound.so.2", 2);
   if (h == 0) { return false; }
   g_al.open = (fn(rawptr*, cstring, int32, int32) -> int32)audio_dlsym(h, "snd_pcm_open");
-  g_al.set_params = (fn(rawptr, int32, int32, uint32, uint32, int32, uint32) -> int32)audio_dlsym(h, "snd_pcm_set_params");
+  g_al.set_params = (fn(rawptr, int32, int32, uint32, uint32, int32, uint32) -> int32)audio_dlsym(h,
+      "snd_pcm_set_params");
   g_al.writei = (fn(rawptr, rawptr, int64) -> int64)audio_dlsym(h, "snd_pcm_writei");
   g_al.readi = (fn(rawptr, rawptr, int64) -> int64)audio_dlsym(h, "snd_pcm_readi");
   g_al.recover = (fn(rawptr, int32, int32) -> int32)audio_dlsym(h, "snd_pcm_recover");
   g_al.drain = (fn(rawptr) -> int32)audio_dlsym(h, "snd_pcm_drain");
   g_al.close = (fn(rawptr) -> int32)audio_dlsym(h, "snd_pcm_close");
   g_al.get_params = (fn(rawptr, int64*, int64*) -> int32)audio_dlsym(h, "snd_pcm_get_params");
-  if (g_al.open == 0 || g_al.set_params == 0 || g_al.writei == 0 || g_al.readi == 0 || g_al.close == 0) { return false; }
+  if (g_al.open == 0 || g_al.set_params == 0 || g_al.writei == 0 || g_al.readi == 0 ||
+      g_al.close == 0) {
+    return false;
+  }
   g_al_lib = h;
   return true;
 }
 
 fn put32(p: uint8*, v: int64) {
-  p[0] = (uint8)v; p[1] = (uint8)(v >> 8); p[2] = (uint8)(v >> 16); p[3] = (uint8)(v >> 24);
+  p[0] = (uint8)v;
+  p[1] = (uint8)(v >> 8);
+  p[2] = (uint8)(v >> 16);
+  p[3] = (uint8)(v >> 24);
 }
 
 // PulseAudio channel positions for the WAV order of each channel count.
@@ -99,7 +108,10 @@ fn pulse_map(ch: int32, map: uint8*) {
   memset(map, 0, 132);
   map[0] = (uint8)ch;
   var pos: int32[8] = [1, 2, 3, 7, 5, 6, 10, 11];   // FL FR FC LFE RL RR SL SR
-  if (ch == 1) { put32(map + 4, 0); return; }
+  if (ch == 1) {
+    put32(map + 4, 0);
+    return;
+  }
   if (ch == 4) {
     var q: int32[4] = [1, 2, 5, 6];
     for i in 0..4 { put32(map + 4 + 4 * (int64)i, (int64)q[i]); }
@@ -142,7 +154,8 @@ fn open_pulse(d: AudioDevice*) -> int32 {
   var dev: cstring = (cstring)0;
   if (d->name[0] != 0) { dev = (cstring)&d->name[0]; }
   var err: int32 = 0;
-  var s: rawptr = g_pa.new_((cstring)0, "Mettle audio", dir, dev, "audio", &ss[0], &map[0], &attr[0], &err);
+  var s: rawptr =
+      g_pa.new_((cstring)0, "Mettle audio", dir, dev, "audio", &ss[0], &map[0], &attr[0], &err);
   if (s == 0) { return AUDIO_E_DEVICE; }
   d->h = s;
   d->backend = AUDIO_DEV_PULSE;
@@ -173,10 +186,16 @@ fn open_alsa(d: AudioDevice*) -> int32 {
   var rc: int32 = g_al.set_params(pcm, 14, 3, (uint32)d->ch, (uint32)d->rate, 1, lat);
   if (rc < 0) {
     rc = g_al.set_params(pcm, 2, 3, (uint32)d->ch, (uint32)d->rate, 1, lat);
-    if (rc < 0) { g_al.close(pcm); return AUDIO_E_DEVICE; }
+    if (rc < 0) {
+      g_al.close(pcm);
+      return AUDIO_E_DEVICE;
+    }
     d->use_s16 = true;
     d->sbuf = (int16*)malloc((int64)d->period * (int64)d->ch * 2);
-    if (d->sbuf == 0) { g_al.close(pcm); return AUDIO_E_MEM; }
+    if (d->sbuf == 0) {
+      g_al.close(pcm);
+      return AUDIO_E_MEM;
+    }
   }
   d->h = pcm;
   d->backend = AUDIO_DEV_ALSA;
@@ -190,9 +209,10 @@ fn open_alsa(d: AudioDevice*) -> int32 {
   return AUDIO_OK;
 }
 
-/// Opens the back end for d (name, rate, ch, period and playback set).
+/// opens the back end for d (name, rate, ch, period and playback set).
 export fn audio_os_open(d: AudioDevice*) -> int32 {
-  var alsa_name: bool = has_prefix(d, "alsa:") || has_prefix(d, "hw:") || has_prefix(d, "plughw:") || has_prefix(d, "default") || has_prefix(d, "null");
+  var alsa_name: bool = has_prefix(d, "alsa:") || has_prefix(d, "hw:") ||
+      has_prefix(d, "plughw:") || has_prefix(d, "default") || has_prefix(d, "null");
   if (!alsa_name) {
     if (open_pulse(d) == AUDIO_OK) { return AUDIO_OK; }
   }
@@ -229,7 +249,8 @@ fn to_s16(f: float32*, s: int16*, n: int64) {
     var x: float32 = f[i] * 32768.0;
     if (x > 32767.0) { x = 32767.0; }
     if (x < -32768.0) { x = -32768.0; }
-    if (x >= 0.0) { s[i] = (int16)(x + 0.5); } else { s[i] = (int16)(x - 0.5); }
+    if (x >= 0.0) { s[i] = (int16)(x + 0.5); }
+    else { s[i] = (int16)(x - 0.5); }
   }
 }
 
@@ -237,7 +258,7 @@ fn from_s16(s: int16*, f: float32*, n: int64) {
   for i in 0..n { f[i] = (float32)s[i] * 0.000030517578125; }
 }
 
-// Moves one period. False when the device failed for good.
+// moves one period. false when the device failed for good.
 fn step(d: AudioDevice*) -> bool {
   var n: int32 = d->period;
   var ns: int64 = (int64)n * (int64)d->ch;
@@ -249,13 +270,17 @@ fn step(d: AudioDevice*) -> bool {
     }
     if (d->remap) { alsa_order(d->buf, n, d->ch); }
     var src: rawptr = (rawptr)d->buf;
-    if (d->use_s16) { to_s16(d->buf, d->sbuf, ns); src = (rawptr)d->sbuf; }
+    if (d->use_s16) {
+      to_s16(d->buf, d->sbuf, ns);
+      src = (rawptr)d->sbuf;
+    }
     var done: int64 = 0;
     var tries: int32 = 0;
     while (done < (int64)n && tries < 8) {
       var ss: int64 = 4;
       if (d->use_s16) { ss = 2; }
-      var r: int64 = g_al.writei(d->h, (rawptr)((uint8*)src + done * (int64)d->ch * ss), (int64)n - done);
+      var r: int64 =
+          g_al.writei(d->h, (rawptr)((uint8*)src + done * (int64)d->ch * ss), (int64)n - done);
       if (r < 0) {
         tries = tries + 1;
         if (g_al.recover(d->h, (int32)r, 1) < 0) { return false; }
@@ -275,7 +300,8 @@ fn step(d: AudioDevice*) -> bool {
     while (done < (int64)n && tries < 8) {
       var ss: int64 = 4;
       if (d->use_s16) { ss = 2; }
-      var r: int64 = g_al.readi(d->h, (rawptr)((uint8*)dst + done * (int64)d->ch * ss), (int64)n - done);
+      var r: int64 =
+          g_al.readi(d->h, (rawptr)((uint8*)dst + done * (int64)d->ch * ss), (int64)n - done);
       if (r < 0) {
         tries = tries + 1;
         if (g_al.recover(d->h, (int32)r, 1) < 0) { return false; }

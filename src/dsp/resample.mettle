@@ -1,5 +1,5 @@
-// Polyphase windowed-sinc resampler after speexdsp (BSD): quality 0-10, exact filter rows for small ratios (44100 to 48000 is 147/160), cubic interpolation otherwise.
-// The output trails the input by about half a filter length; see audio_resampler_latency and audio_pcm_resample.
+// polyphase windowed-sinc resampler after speexdsp (BSD): quality 0 to 10, exact filter rows for
+// small ratios, cubic interpolation otherwise. the output trails the input by about half a filter.
 
 import "std/mem";
 import "../core/amath";
@@ -9,8 +9,12 @@ import "convert";
 
 const RS_BASE: int32[11] = [8, 16, 32, 48, 64, 80, 96, 128, 160, 192, 256];
 const RS_OVER: int32[11] = [4, 4, 4, 8, 8, 16, 16, 16, 16, 32, 32];
-const RS_DOWN: float64[11] = [0.830, 0.850, 0.882, 0.895, 0.921, 0.922, 0.940, 0.950, 0.960, 0.968, 0.975];
-const RS_UP: float64[11] = [0.860, 0.880, 0.910, 0.917, 0.940, 0.940, 0.945, 0.950, 0.960, 0.968, 0.975];
+const RS_DOWN: float64[11] = [
+  0.830, 0.850, 0.882, 0.895, 0.921, 0.922, 0.940, 0.950, 0.960, 0.968, 0.975
+];
+const RS_UP: float64[11] = [
+  0.860, 0.880, 0.910, 0.917, 0.940, 0.940, 0.945, 0.950, 0.960, 0.968, 0.975
+];
 const RS_BETA: float64[11] = [6.0, 6.0, 6.0, 8.0, 8.0, 10.0, 10.0, 10.0, 10.0, 12.0, 12.0];
 const RS_CHUNK = 4096;
 
@@ -60,15 +64,28 @@ fn rs_sinc(cutoff: float64, x: float64, n: int32, beta: float64, i0b: float64) -
 fn rs_gcd(a: int64, b: int64) -> int64 {
   var x: int64 = a;
   var y: int64 = b;
-  while (y != 0) { var t: int64 = x % y; x = y; y = t; }
+  while (y != 0) {
+    var t: int64 = x % y;
+    x = y;
+    y = t;
+  }
   return x;
 }
 
-/// Sets up a resampler for ch channels from in_rate to out_rate. Quality
-/// is 0 (fast) to 10 (best); 4 or 5 suits games, 10 offline work.
-export fn audio_resampler_init(r: AudioResampler*, ch: int32, in_rate: int32, out_rate: int32, quality: int32) -> int32 {
+/// sets up a resampler for ch channels from in_rate to out_rate. quality
+/// is 0 (fast) to 10 (best), 4 or 5 suits games, 10 offline work.
+export fn audio_resampler_init(
+  r: AudioResampler*,
+  ch: int32,
+  in_rate: int32,
+  out_rate: int32,
+  quality: int32
+) -> int32 {
   memset(r, 0, sizeof(AudioResampler));
-  if (ch < 1 || ch > AUDIO_MAX_CHANNELS || in_rate < 1 || out_rate < 1 || in_rate > 1000000 || out_rate > 1000000) { return AUDIO_E_ARG; }
+  if (ch < 1 || ch > AUDIO_MAX_CHANNELS || in_rate < 1 || out_rate < 1 || in_rate > 1000000 ||
+      out_rate > 1000000) {
+    return AUDIO_E_ARG;
+  }
   var q: int32 = quality;
   if (q < 0) { q = 0; }
   if (q > 10) { q = 10; }
@@ -119,7 +136,10 @@ export fn audio_resampler_init(r: AudioResampler*, ch: int32, in_rate: int32, ou
   r->adv_frac = r->num % r->den;
   r->cap = RS_CHUNK + n;
   r->hist = (float32*)calloc((int64)r->cap * (int64)ch, 4);
-  if (r->hist == 0) { audio_resampler_free(r); return AUDIO_E_MEM; }
+  if (r->hist == 0) {
+    audio_resampler_free(r);
+    return AUDIO_E_MEM;
+  }
   r->have = n - 1;   // history starts as silence
   return AUDIO_OK;
 }
@@ -131,11 +151,11 @@ export fn audio_resampler_free(r: AudioResampler*) {
   r->hist = (float32*)0;
 }
 
-/// Input frames by which the output trails the input.
+/// input frames by which the output trails the input.
 export fn audio_resampler_latency(r: AudioResampler*) -> int32 { return r->filt / 2; }
 
-/// Starts with no delay: the first output frame lines up with the first
-/// input frame. Call right after init.
+/// starts with no delay: the first output frame lines up with the first
+/// input frame. call right after init.
 export fn audio_resampler_skip_latency(r: AudioResampler*) {
   r->last = r->filt / 2;
 }
@@ -146,10 +166,16 @@ fn rs_dot(a: float32*, b: float32*, n: int64) -> float32 {
   return s;
 }
 
-/// Resamples up to in_frames interleaved input frames into at most out_cap
-/// output frames. *used gets how many input frames were taken. Returns the
-/// output frames made. Call again with the rest of the input.
-export fn audio_resample(r: AudioResampler*, src: float32*, in_frames: int64, used: int64*, dst: float32*, out_cap: int64) -> int64 {
+/// resamples up to in_frames interleaved input frames into at most out_cap output frames. *used is
+/// the input frames taken. returns the output frames made.
+export fn audio_resample(
+  r: AudioResampler*,
+  src: float32*,
+  in_frames: int64,
+  used: int64*,
+  dst: float32*,
+  out_cap: int64
+) -> int64 {
   var ch: int64 = (int64)r->ch;
   var n: int32 = r->filt;
   var made: int64 = 0;
@@ -187,7 +213,10 @@ export fn audio_resample(r: AudioResampler*, src: float32*, in_frames: int64, us
         var i2: float32 = 1.0 - i0 - i1 - i3;
         for c in 0..ch {
           var h: float32* = r->hist + c * (int64)r->cap + (int64)r->last;
-          var a0: float32 = 0.0; var a1: float32 = 0.0; var a2: float32 = 0.0; var a3: float32 = 0.0;
+          var a0: float32 = 0.0;
+          var a1: float32 = 0.0;
+          var a2: float32 = 0.0;
+          var a3: float32 = 0.0;
           for j in 0..(int64)n {
             var t: float32* = r->table + 4 + (j + 1) * over - off;
             var v: float32 = h[j];
@@ -202,7 +231,10 @@ export fn audio_resample(r: AudioResampler*, src: float32*, in_frames: int64, us
       made = made + 1;
       r->last = r->last + r->adv_int;
       r->frac = r->frac + r->adv_frac;
-      if (r->frac >= r->den) { r->frac = r->frac - r->den; r->last = r->last + 1; }
+      if (r->frac >= r->den) {
+        r->frac = r->frac - r->den;
+        r->last = r->last + 1;
+      }
     }
     var drop: int32 = r->last;
     if (drop > r->have) { drop = r->have; }
@@ -223,10 +255,12 @@ export fn audio_resample(r: AudioResampler*, src: float32*, in_frames: int64, us
   return made;
 }
 
-/// Makes dst a float copy of src at another rate, the same length in time
+/// makes dst a float copy of src at another rate, the same length in time
 /// (ceil(frames * rate / src.rate) frames) and with no delay.
 export fn audio_pcm_resample(src: AudioPcm*, rate: int32, quality: int32, dst: AudioPcm*) -> int32 {
-  if (src == dst || (src->data == 0 && src->frames > 0) || rate < 1 || src->rate < 1) { return AUDIO_E_ARG; }
+  if (src == dst || (src->data == 0 && src->frames > 0) || rate < 1 || src->rate < 1) {
+    return AUDIO_E_ARG;
+  }
   var tmp: AudioPcm;
   var f: float32* = (float32*)src->data;
   var rc: int32 = AUDIO_OK;
@@ -248,7 +282,8 @@ export fn audio_pcm_resample(src: AudioPcm*, rate: int32, quality: int32, dst: A
     var at: int64 = 0;
     while (at < src->frames && made < total) {
       var used: int64 = 0;
-      made = made + audio_resample(&r, f + at * ch, src->frames - at, &used, o + made * ch, total - made);
+      made = made + audio_resample(&r, f + at * ch, src->frames - at, &used, o + made * ch,
+          total - made);
       at = at + used;
       if (used == 0) { break; }
     }

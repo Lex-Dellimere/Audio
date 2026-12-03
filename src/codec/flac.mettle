@@ -1,5 +1,4 @@
-// FLAC decoder (RFC 9639): 1 to 8 channels, 4 to 32 bits (a 32-bit side channel needs 33 bits and is not read).
-// A frame with a bad CRC-8 or CRC-16 is skipped and the decoder finds the next one.
+// FLAC decoder (RFC 9639), 1 to 8 channels, 4 to 32 bits. a frame with a bad CRC is skipped.
 
 import "std/mem";
 import "../core/status";
@@ -46,10 +45,12 @@ struct FlacHdr {
   sample: int64;
 }
 
-const FLAC_RATES: int32[12] = [0, 88200, 176400, 192000, 8000, 16000, 22050, 24000, 32000, 44100, 48000, 96000];
+const FLAC_RATES: int32[12] = [
+  0, 88200, 176400, 192000, 8000, 16000, 22050, 24000, 32000, 44100, 48000, 96000
+];
 const FLAC_BPS: int32[8] = [0, 8, 12, 0, 16, 20, 24, 32];
 
-// Parses and checks the frame header at off.
+// parses and checks the frame header at off.
 fn flac_hdr(d: AudioFlac*, off: int64, h: FlacHdr*) -> bool {
   if (off < 0 || d->n - off < 6) { return false; }
   var q: uint8* = d->p + off;
@@ -66,12 +67,30 @@ fn flac_hdr(d: AudioFlac*, off: int64, h: FlacHdr*) -> bool {
   var num: int64 = 0;
   var extra: int32 = 0;
   if (c0 < 0x80) { num = c0; }
-  else if (c0 >= 0xC0 && c0 < 0xE0) { num = c0 & 0x1F; extra = 1; }
-  else if (c0 >= 0xE0 && c0 < 0xF0) { num = c0 & 0x0F; extra = 2; }
-  else if (c0 >= 0xF0 && c0 < 0xF8) { num = c0 & 0x07; extra = 3; }
-  else if (c0 >= 0xF8 && c0 < 0xFC) { num = c0 & 0x03; extra = 4; }
-  else if (c0 >= 0xFC && c0 < 0xFE) { num = c0 & 0x01; extra = 5; }
-  else if (c0 == 0xFE) { num = 0; extra = 6; }
+  else if (c0 >= 0xC0 && c0 < 0xE0) {
+    num = c0 & 0x1F;
+    extra = 1;
+  }
+  else if (c0 >= 0xE0 && c0 < 0xF0) {
+    num = c0 & 0x0F;
+    extra = 2;
+  }
+  else if (c0 >= 0xF0 && c0 < 0xF8) {
+    num = c0 & 0x07;
+    extra = 3;
+  }
+  else if (c0 >= 0xF8 && c0 < 0xFC) {
+    num = c0 & 0x03;
+    extra = 4;
+  }
+  else if (c0 >= 0xFC && c0 < 0xFE) {
+    num = c0 & 0x01;
+    extra = 5;
+  }
+  else if (c0 == 0xFE) {
+    num = 0;
+    extra = 6;
+  }
   else { return false; }
   if (d->n - off < at + 1 + (int64)extra + 3) { return false; }
   at = at + 1;
@@ -84,14 +103,29 @@ fn flac_hdr(d: AudioFlac*, off: int64, h: FlacHdr*) -> bool {
   var block: int32 = 0;
   if (bsc == 1) { block = 192; }
   else if (bsc <= 5) { block = 576 << (bsc - 2); }
-  else if (bsc == 6) { block = (int32)q[at] + 1; at = at + 1; }
-  else if (bsc == 7) { block = (((int32)q[at] << 8) | (int32)q[at + 1]) + 1; at = at + 2; }
+  else if (bsc == 6) {
+    block = (int32)q[at] + 1;
+    at = at + 1;
+  }
+  else if (bsc == 7) {
+    block = (((int32)q[at] << 8) | (int32)q[at + 1]) + 1;
+    at = at + 2;
+  }
   else { block = 256 << (bsc - 8); }
   var rate: int32 = d->info.rate;
   if (rc >= 1 && rc <= 11) { rate = FLAC_RATES[rc]; }
-  else if (rc == 12) { rate = (int32)q[at] * 1000; at = at + 1; }
-  else if (rc == 13) { rate = ((int32)q[at] << 8) | (int32)q[at + 1]; at = at + 2; }
-  else if (rc == 14) { rate = (((int32)q[at] << 8) | (int32)q[at + 1]) * 10; at = at + 2; }
+  else if (rc == 12) {
+    rate = (int32)q[at] * 1000;
+    at = at + 1;
+  }
+  else if (rc == 13) {
+    rate = ((int32)q[at] << 8) | (int32)q[at + 1];
+    at = at + 2;
+  }
+  else if (rc == 14) {
+    rate = (((int32)q[at] << 8) | (int32)q[at + 1]) * 10;
+    at = at + 2;
+  }
   if (d->n - off < at + 1) { return false; }
   var crc: uint32 = audio_crc8(0, q, at);
   if (crc != (uint32)q[at]) { return false; }
@@ -113,7 +147,7 @@ fn flac_hdr(d: AudioFlac*, off: int64, h: FlacHdr*) -> bool {
   return true;
 }
 
-// Finds the next frame header at or after off. Returns its offset or -1.
+// finds the next frame header at or after off. returns its offset or -1.
 fn flac_find(d: AudioFlac*, off: int64, h: FlacHdr*) -> int64 {
   var at: int64 = off;
   if (at < d->first) { at = d->first; }
@@ -133,13 +167,16 @@ fn flac_lz8_init() {
   for i in 0..256 {
     var z: int32 = 8;
     var v: int32 = (int32)i;
-    while (v != 0) { z = z - 1; v = v >> 1; }
+    while (v != 0) {
+      z = z - 1;
+      v = v >> 1;
+    }
     g_lz8[i] = (uint8)z;
   }
   g_lz8_ready = true;
 }
 
-// Reads n Rice-coded residuals with parameter k into r. The common case
+// reads n Rice-coded residuals with parameter k into r. the common case
 // (a short unary part) is read straight from the bit cache.
 fn flac_rice(b: AudioBits*, r: int32*, n: int32, k: int32) {
   var cache: uint64 = b->cache;
@@ -189,7 +226,10 @@ fn flac_residual(b: AudioBits*, r: int32*, block: int32, order: int32) -> bool {
   if (coding > 1) { return false; }
   var pbits: int32 = 4;
   var esc: int32 = 15;
-  if (coding == 1) { pbits = 5; esc = 31; }
+  if (coding == 1) {
+    pbits = 5;
+    esc = 31;
+  }
   var porder: int32 = (int32)audio_bits_get(b, 4);
   var parts: int32 = 1 << porder;
   if ((block & (parts - 1)) != 0) { return false; }
@@ -230,11 +270,18 @@ fn flac_fixed(s: int32*, block: int32, order: int32) {
 
 fn flac_lpc(s: int32*, block: int32, order: int32, c: int32*, shift: int32) {
   if (order == 8) {
-    var c0: int64 = (int64)c[0]; var c1: int64 = (int64)c[1]; var c2: int64 = (int64)c[2]; var c3: int64 = (int64)c[3];
-    var c4: int64 = (int64)c[4]; var c5: int64 = (int64)c[5]; var c6: int64 = (int64)c[6]; var c7: int64 = (int64)c[7];
+    var c0: int64 = (int64)c[0];
+    var c1: int64 = (int64)c[1];
+    var c2: int64 = (int64)c[2];
+    var c3: int64 = (int64)c[3];
+    var c4: int64 = (int64)c[4];
+    var c5: int64 = (int64)c[5];
+    var c6: int64 = (int64)c[6];
+    var c7: int64 = (int64)c[7];
     for i in 8..block {
-      var sum: int64 = c0 * (int64)s[i - 1] + c1 * (int64)s[i - 2] + c2 * (int64)s[i - 3] + c3 * (int64)s[i - 4] +
-        c4 * (int64)s[i - 5] + c5 * (int64)s[i - 6] + c6 * (int64)s[i - 7] + c7 * (int64)s[i - 8];
+      var sum: int64 = c0 * (int64)s[i - 1] + c1 * (int64)s[i - 2] + c2 * (int64)s[i - 3] +
+          c3 * (int64)s[i - 4] + c4 * (int64)s[i - 5] + c5 * (int64)s[i - 6] +
+          c6 * (int64)s[i - 7] + c7 * (int64)s[i - 8];
       s[i] = s[i] + (int32)(sum >> shift);
     }
     return;
@@ -285,7 +332,7 @@ fn flac_subframe(b: AudioBits*, s: int32*, block: int32, bps0: int32) -> bool {
   return !audio_bits_bad(b);
 }
 
-// Decodes the frame whose header is h. Sets d->pos past it.
+// decodes the frame whose header is h. sets d->pos past it.
 fn flac_frame(d: AudioFlac*, h: FlacHdr*) -> bool {
   var b: AudioBits;
   audio_bits_init(&b, d->p + h->off + (int64)h->size, d->n - h->off - (int64)h->size);
@@ -293,7 +340,9 @@ fn flac_frame(d: AudioFlac*, h: FlacHdr*) -> bool {
   for c in 0..h->chans {
     var bps: int32 = h->bps;
     // the side channel has one more bit
-    if ((h->assign == 8 && c == 1) || (h->assign == 9 && c == 0) || (h->assign == 10 && c == 1)) { bps = bps + 1; }
+    if ((h->assign == 8 && c == 1) || (h->assign == 9 && c == 0) || (h->assign == 10 && c == 1)) {
+      bps = bps + 1;
+    }
     if (bps > 32) { return false; }
     if (!flac_subframe(&b, d->ch[c], block, bps)) { return false; }
   }
@@ -330,7 +379,8 @@ export fn audio_flac_open(d: AudioFlac*, p: uint8*, n: int64) -> int32 {
   audio_rd_init(&r, p, d->n);
   // an ID3v2 tag in front is not allowed by the spec, but common
   if (audio_rd_is(&r, "ID3") && d->n >= 10) {
-    var sz: int64 = ((int64)(p[6] & 127) << 21) | ((int64)(p[7] & 127) << 14) | ((int64)(p[8] & 127) << 7) | (int64)(p[9] & 127);
+    var sz: int64 = ((int64)(p[6] & 127) << 21) | ((int64)(p[7] & 127) << 14) |
+        ((int64)(p[8] & 127) << 7) | (int64)(p[9] & 127);
     audio_rd_skip(&r, 10 + sz);
   }
   if (!audio_rd_is(&r, "fLaC")) { return AUDIO_E_FORMAT; }
@@ -385,7 +435,9 @@ export fn audio_flac_open(d: AudioFlac*, p: uint8*, n: int64) -> int32 {
     if (r.bad) { return AUDIO_E_TRUNC; }
   }
   if (!have_info) { return AUDIO_E_DATA; }
-  if (d->info.rate < 1 || d->info.bits < 4 || d->info.channels > AUDIO_MAX_CHANNELS) { return AUDIO_E_UNSUPPORTED; }
+  if (d->info.rate < 1 || d->info.bits < 4 || d->info.channels > AUDIO_MAX_CHANNELS) {
+    return AUDIO_E_UNSUPPORTED;
+  }
   if (d->min_block < 16) { d->min_block = 16; }
   if (d->max_block < d->min_block) { d->max_block = FLAC_MAX_BLOCK; }
   d->info.fmt = AUDIO_S32;
@@ -397,10 +449,16 @@ export fn audio_flac_open(d: AudioFlac*, p: uint8*, n: int64) -> int32 {
   d->cap = d->max_block;
   for c in 0..d->info.channels {
     d->ch[c] = (int32*)malloc((int64)d->cap * 4);
-    if (d->ch[c] == 0) { audio_flac_close(d); return AUDIO_E_MEM; }
+    if (d->ch[c] == 0) {
+      audio_flac_close(d);
+      return AUDIO_E_MEM;
+    }
   }
   d->outi = (int32*)malloc((int64)d->cap * (int64)d->info.channels * 4);
-  if (d->outi == 0) { audio_flac_close(d); return AUDIO_E_MEM; }
+  if (d->outi == 0) {
+    audio_flac_close(d);
+    return AUDIO_E_MEM;
+  }
   return AUDIO_OK;
 }
 
@@ -409,7 +467,10 @@ export fn audio_flac_next(d: AudioFlac*) -> int32 {
   while (true) {
     var h: FlacHdr;
     var at: int64 = flac_find(d, d->pos, &h);
-    if (at < 0) { d->pos = d->n; return AUDIO_END; }
+    if (at < 0) {
+      d->pos = d->n;
+      return AUDIO_END;
+    }
     if (at != d->pos) { d->bad_frames = d->bad_frames + 1; }
     if (!flac_frame(d, &h)) {
       d->bad_frames = d->bad_frames + 1;
@@ -418,7 +479,8 @@ export fn audio_flac_next(d: AudioFlac*) -> int32 {
     }
     var block: int32 = h.block;
     // the last frame of a stream with a known length may say more than is left
-    if (d->info.frames > 0 && h.sample + (int64)block > d->info.frames && h.sample < d->info.frames) {
+    if (d->info.frames > 0 && h.sample + (int64)block > d->info.frames &&
+        h.sample < d->info.frames) {
       block = (int32)(d->info.frames - h.sample);
     }
     var from: int32 = d->skip;
@@ -452,7 +514,7 @@ export fn audio_flac_next(d: AudioFlac*) -> int32 {
   return AUDIO_END;
 }
 
-/// Moves so the next block starts at `frame`.
+/// moves so the next block starts at `frame`.
 export fn audio_flac_seek(d: AudioFlac*, frame: int64) -> int32 {
   if (frame < 0) { return AUDIO_E_ARG; }
   d->skip = 0;
@@ -472,14 +534,21 @@ export fn audio_flac_seek(d: AudioFlac*, frame: int64) -> int32 {
     var mid: int64 = lo + (hi - lo) / 2;
     var h: FlacHdr;
     var at: int64 = flac_find(d, mid, &h);
-    if (at < 0 || at >= hi) { hi = mid; continue; }
-    if (h.sample <= frame) { lo = at; } else { hi = mid; }
+    if (at < 0 || at >= hi) {
+      hi = mid;
+      continue;
+    }
+    if (h.sample <= frame) { lo = at; }
+    else { hi = mid; }
   }
   d->pos = lo;
   while (true) {
     var h: FlacHdr;
     var at: int64 = flac_find(d, d->pos, &h);
-    if (at < 0) { d->pos = d->n; return AUDIO_OK; }
+    if (at < 0) {
+      d->pos = d->n;
+      return AUDIO_OK;
+    }
     if (h.sample + (int64)h.block > frame) {
       d->pos = at;
       d->skip = (int32)(frame - h.sample);
@@ -502,13 +571,15 @@ export fn audio_flac_close(d: AudioFlac*) {
   d->seek = (AudioFlacSeekPoint*)0;
 }
 
-/// Decodes a whole FLAC stream into pcm (U8, S16, S24 or S32 by the
-/// stream's bit depth). When `check` is true the MD5 of the samples is
-/// compared with the one in the stream (if the stream has one).
+/// decodes a whole FLAC stream into pcm in the stream's bit depth. with `check` the MD5 of the
+/// samples is compared with the stream's.
 export fn audio_flac_decode(p: uint8*, n: int64, pcm: AudioPcm*, check: bool) -> int32 {
   var d: AudioFlac;
   var rc: int32 = audio_flac_open(&d, p, n);
-  if (rc != AUDIO_OK) { audio_flac_close(&d); return rc; }
+  if (rc != AUDIO_OK) {
+    audio_flac_close(&d);
+    return rc;
+  }
   defer audio_flac_close(&d);
   var ch: int32 = d.info.channels;
   var cap: int64 = d.info.frames;
@@ -551,7 +622,12 @@ export fn audio_flac_decode(p: uint8*, n: int64, pcm: AudioPcm*, check: bool) ->
     } else if (ss == 4) {
       memcpy(dst, src, ns * 4);
     } else if (ss == 3) {
-      for i in 0..ns { var w: int32 = src[i] >> 8; dst[i * 3] = (uint8)w; dst[i * 3 + 1] = (uint8)(w >> 8); dst[i * 3 + 2] = (uint8)(w >> 16); }
+      for i in 0..ns {
+        var w: int32 = src[i] >> 8;
+        dst[i * 3] = (uint8)w;
+        dst[i * 3 + 1] = (uint8)(w >> 8);
+        dst[i * 3 + 2] = (uint8)(w >> 16);
+      }
     } else {
       for i in 0..ns { dst[i] = (uint8)((src[i] >> 24) + 128); }
     }
@@ -560,8 +636,14 @@ export fn audio_flac_decode(p: uint8*, n: int64, pcm: AudioPcm*, check: bool) ->
       var t: int64 = 0;
       for i in 0..ns {
         var v: int32 = d.outi[i] >> sh;
-        for j in 0..bytes { tmp[t] = (uint8)(v >> (8 * (int32)j)); t = t + 1; }
-        if (t > 248) { audio_md5_add(&md, &tmp[0], t); t = 0; }
+        for j in 0..bytes {
+          tmp[t] = (uint8)(v >> (8 * (int32)j));
+          t = t + 1;
+        }
+        if (t > 248) {
+          audio_md5_add(&md, &tmp[0], t);
+          t = 0;
+        }
       }
       audio_md5_add(&md, &tmp[0], t);
     }

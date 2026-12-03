@@ -1,7 +1,7 @@
-// The sound device record shared by the device front end and the
+// the sound device record shared by the device front end and the
 // operating system back ends.
 
-export const AUDIO_DEV_PULSE: int32 = 1;    // PulseAudio, or PipeWire through its PulseAudio service
+export const AUDIO_DEV_PULSE: int32 = 1;  // PulseAudio, or PipeWire through its PulseAudio service
 export const AUDIO_DEV_ALSA: int32 = 2;
 export const AUDIO_DEV_WASAPI: int32 = 3;
 
@@ -10,7 +10,7 @@ export struct AudioDevice {
   rate: int32;
   ch: int32;
   period: int32;
-  // called on the device thread: playback fills buf; capture reads it
+  // called on the device thread: playback fills buf. capture reads it
   cb: fn(rawptr, float32*, int32, int32) -> void;
   user: rawptr;
   backend: int32;     // AUDIO_DEV_*

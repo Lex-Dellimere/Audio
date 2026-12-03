@@ -1,4 +1,5 @@
-// Devices with silence only: ALSA's null device and a silent stream on the default device; parts without a sound server are skipped.
+// devices with silence only: ALSA's null device and a silent stream on the default device. parts
+// without a sound server are skipped.
 import "audio/audio";
 import "std/thread" as th;
 import "tutil";
@@ -24,7 +25,10 @@ fn run(what: string, playback: bool, name: string, ch: int32) {
   var cb: fn(rawptr, float32*, int32, int32) -> void = &silence;
   if (!playback) { cb = &listen; }
   var rc: int32 = audio_device_open(&d, playback, name, 48000, ch, 256, cb, (rawptr)0);
-  if (rc == AUDIO_E_DEVICE) { println("  {what}: no device, skipped"); return; }
+  if (rc == AUDIO_E_DEVICE) {
+    println("  {what}: no device, skipped");
+    return;
+  }
   t_eq(what + " open", (int64)rc, 0);
   if (rc != 0) { return; }
   t_eq(what + " start", (int64)audio_device_start(&d), 0);
@@ -41,6 +45,10 @@ fn main() -> int32 {
   run("alsa null record", false, "null", 1);
   run("default play (silent)", true, "", 2);
   var d: AudioDevice;
-  t_eq("bad rate", (int64)audio_device_open(&d, true, "", 10, 2, 256, &silence, (rawptr)0), (int64)AUDIO_E_ARG);
+  t_eq(
+    "bad rate",
+    (int64)audio_device_open(&d, true, "", 10, 2, 256, &silence, (rawptr)0),
+    (int64)AUDIO_E_ARG
+  );
   return t_done("device");
 }
